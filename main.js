@@ -7,7 +7,7 @@ const updater = require('./updater');
 
 const VENDOR_ID = 0x0471;
 const PRODUCT_ID = 0x13aa;
-const REPO_URL = 'https://github.com/PetrBytes/universal-servo-programmer';
+const REPO_URL = 'https://github.com/PetrBytes/universal-servo-programmer-mac';
 const LOG_MAX_LINES = 3000;
 const isAxon = (d) => d && d.vendorId === VENDOR_ID && d.productId === PRODUCT_ID;
 

@@ -18,5 +18,5 @@ AGFRC USB box) and a servo plugged into it.
 
 3. Open the app. Future versions update themselves from inside the app.
 
-Project page: https://github.com/PetrBytes/universal-servo-programmer
+Project page: https://github.com/PetrBytes/universal-servo-programmer-mac
 Unofficial, provided as-is. Not affiliated with Axon or AGFRC.
