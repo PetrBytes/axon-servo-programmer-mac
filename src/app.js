@@ -11,8 +11,8 @@
   };
   const DEFAULTS = { theme: 'system', glass: 60, showLog: true, autoRead: true, showDemo: true, logRetention: 'forever', autoUpdate: true, updateInterval: '6h', includePrerelease: true, skippedVersion: '', onboarded: false, doubleQuit: true };
   const native = window.native || {
-    appInfo: async () => ({ version: '0.2.0-dev', repo: 'https://github.com/PetrBytes/axon-servo-programmer-mac' }),
-    openRepo: async () => window.open('https://github.com/PetrBytes/axon-servo-programmer-mac'),
+    appInfo: async () => ({ version: '0.2.0-dev', repo: 'https://github.com/PetrBytes/universal-servo-programmer' }),
+    openRepo: async () => window.open('https://github.com/PetrBytes/universal-servo-programmer'),
     openBackups: async () => {},
     getSettings: async () => ({ ...DEFAULTS, ...LS.get('settings', {}) }),
     setSettings: async (p) => { const s = { ...DEFAULTS, ...LS.get('settings', {}), ...p }; LS.set('settings', s); return s; },

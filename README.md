@@ -1,6 +1,6 @@
 # Universal Servo Programmer for macOS
 
-*Formerly Axon Servo Programmer.* An unofficial Mac app for programming **Axon servos** and **AGFRC servos** with the Axon (or AGFRC) USB programmer.
+*Formerly Axon Servo Programmer (repo `axon-servo-programmer-mac`; old links redirect here).* An unofficial Mac app for programming **Axon servos** and **AGFRC servos** with the Axon (or AGFRC) USB programmer.
 
 > **Pre-release.** This is early software that has been tested against a simulated servo but only lightly on real hardware. Please read the [disclaimer](#disclaimer) before using it.
 
