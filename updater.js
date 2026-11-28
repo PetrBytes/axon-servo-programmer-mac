@@ -16,7 +16,7 @@ const os = require('os');
 const { execFile, spawn } = require('child_process');
 
 const OWNER = 'PetrBytes';
-const REPO = 'axon-servo-programmer-mac';
+const REPO = 'universal-servo-programmer-mac';
 const BUNDLE_ID = 'nz.peter.universalservoprogrammer';
 const APP_NAME = 'Universal Servo Programmer.app';
 
