@@ -123,6 +123,8 @@ The byte layouts are documented in [`src/protocol.js`](src/protocol.js).
 ## Changelog
 Versions before 0.2.0 were released as "Axon Servo Programmer" and originally numbered 1.x (1.4.3 is now 0.1.43, 1.4.0 is 0.1.40, and so on).
 
+**0.2.1** – Fixed a false "didn't verify" warning after writing AGFRC servos (the servo updates one of its own bytes after a write). Verification now checks the settings that were written, and the log names any byte that differs.
+
 **0.2.0** – AGFRC servo support (AGF type, e.g. A81BHMW): full settings page matching AGFRC's software, with the same write safety rules. Demo mode can simulate an Axon or AGFRC servo.
 
 **0.1.42** – Fixed in-app updates failing with `ENOTEMPTY` when the update download started while the launch tidy-up was still deleting the previous update's files. Download errors are now labelled as download errors instead of "Couldn’t check".

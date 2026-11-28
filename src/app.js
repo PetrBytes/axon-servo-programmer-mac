@@ -757,12 +757,21 @@
       const expect = { family: st.servo.family, version: st.servo.version, block: Array.from(st.servo.block) };
       const r = await busy('Writing…', () => st.prog.writeServo(st.form, { expect }));
       changes.forEach((c) => log(`  ${c.label}: ${c.from} → ${c.to}`));
-      if (r.mismatch.length) toast(`Written, but ${r.mismatch.length} byte(s) didn’t verify. Read the servo again and check, or restore a backup.`, 'warn');
+      logVerify(r);
+      if (r.mismatch.length) toast(`Written, but ${r.mismatch.length} setting byte(s) didn’t read back as written. Read the servo again and check, or restore a backup.`, 'warn');
       else toast('Success write parameter! (verified)', 'ok');
       if (st.mode === 'usb') native.saveBackup({ name: r.name, family: r.family, version: r.version, block: Array.from(r.block), settings: r.settings }).catch(() => {});
       showServo(r);
       connectedStatus();
     } catch { /* toast shown */ }
+  }
+
+  /** Log exactly which bytes differed after a write, so they can be reported and documented. */
+  function logVerify(r) {
+    const hex = (n) => n.toString(16).padStart(2, '0');
+    const fmt = (l) => l.map((d) => `0x${hex(d.offset)}: wrote ${hex(d.expected)}, read ${hex(d.got)}`).join('; ');
+    if (r.mismatch && r.mismatch.length) log(`Verify: setting byte(s) differ: ${fmt(r.mismatch)}`, 'warn');
+    if (r.selfChanged && r.selfChanged.length) log(`Servo updated its own byte(s) after writing (normal, not a setting): ${fmt(r.selfChanged)}`);
   }
 
   async function revert() {
@@ -838,6 +847,7 @@
     try {
       const expect = { family: st.servo.family, version: st.servo.version, block: Array.from(st.servo.block) };
       const r = await busy('Restoring…', () => st.prog.writeServo(null, { rawBlock: Uint8Array.from(b.block), expect }));
+      logVerify(r);
       toast(r.mismatch.length ? 'Restored, but verification found differences.' : `Backup from ${new Date(b.savedAt).toLocaleString()} restored ✓`, r.mismatch.length ? 'warn' : 'ok');
       showServo(r);
       connectedStatus();

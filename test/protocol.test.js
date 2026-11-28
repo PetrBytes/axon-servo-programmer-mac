@@ -425,3 +425,24 @@ test('Axon types are still identified as before alongside AGF', async () => {
   assert.equal(await p.probe(), null);
   await assert.rejects(p.readServo(), /No supported servo detected \(identify 34 32 01 02\)/);
 });
+
+test('verify: a byte the servo changes itself after a write is not a failed write', async () => {
+  const [m, p] = agf();
+  m.onWrite = (P) => { P[0x2a] = (P[0x2a] + 1) & 0xff; }; // e.g. a checksum / counter the firmware updates
+  const s = (await p.readServo()).settings;
+  s.rangeR = 126;
+  const r = await p.writeServo(s);
+  assert.deepEqual(r.mismatch, []);
+  assert.deepEqual(r.selfChanged.map((d) => d.offset), [0x2a]);
+  assert.equal(r.settings.rangeR, 126);
+});
+
+test('verify: a setting that does not read back as written is still reported', async () => {
+  const [m, p] = agf();
+  m.onWrite = (P) => { P[0x09] = 100; }; // servo refused Travel Range R
+  const s = (await p.readServo()).settings;
+  s.rangeR = 126;
+  const r = await p.writeServo(s);
+  assert.deepEqual(r.mismatch, [{ offset: 0x09, expected: 126, got: 100 }]);
+  assert.deepEqual(r.selfChanged, []);
+});
