@@ -604,11 +604,21 @@
         }
 
         const back = await this._read(CMD.READ_PARAMS, 0, len);
+        /*
+         * Verify the settings we wrote: every writable byte must read back as sent.
+         * Other bytes are the servo's own (identity, calibration, and on AGF servos
+         * apparently a byte the firmware updates itself after a write, such as a
+         * checksum). Those are reported separately and are not an error.
+         */
         const mismatch = [];
-        for (let i = 0; i < len; i++) if (back[i] !== next[i]) mismatch.push(i);
+        const selfChanged = [];
+        for (let i = 0; i < len; i++) {
+          if (back[i] === next[i]) continue;
+          (writable.has(i) ? mismatch : selfChanged).push({ offset: i, expected: next[i], got: back[i] });
+        }
         return {
           ...id, ...decodeInfo(back, id.family), block: back,
-          settings: decode(id.family, back, id.caps), previous: current, mismatch, changedBytes: changed,
+          settings: decode(id.family, back, id.caps), previous: current, mismatch, selfChanged, changedBytes: changed,
         };
       });
     }
@@ -697,7 +707,9 @@
       if (cmd === CMD.WRITE_PARAMS) {
         if (addr + n > this.P.length) { r[1] = 0; return r; }
         this.writes.push({ addr, len: n });
-        this.P.set(out.subarray(5, 5 + n), addr); return r;
+        this.P.set(out.subarray(5, 5 + n), addr);
+        if (this.onWrite) this.onWrite(this.P); // simulate firmware-side changes in tests
+        return r;
       }
       if (cmd === CMD.MODULE_INIT) { this.module = 1; return r; }
       if (!src) { r[1] = 0; return r; }
