@@ -17,8 +17,8 @@ const { execFile, spawn } = require('child_process');
 
 const OWNER = 'PetrBytes';
 const REPO = 'axon-servo-programmer-mac';
-const BUNDLE_ID = 'nz.peter.axonprogrammer';
-const APP_NAME = 'Axon Servo Programmer.app';
+const BUNDLE_ID = 'nz.peter.universalservoprogrammer';
+const APP_NAME = 'Universal Servo Programmer.app';
 
 /* --------------------------------------------------------- pure helpers */
 
@@ -48,8 +48,12 @@ function compareVersions(a, b) {
   return 0;
 }
 
+// Only this app's own DMGs. Releases before 0.2.0 shipped "Axon-Servo-Programmer-*.dmg",
+// a different app (other name and bundle id) that can't be installed over this one.
+const ASSET_PREFIX = /^Universal-Servo-Programmer-/i;
+
 function pickAsset(assets, arch) {
-  const dmgs = (assets || []).filter((a) => /\.dmg$/i.test(a.name));
+  const dmgs = (assets || []).filter((a) => /\.dmg$/i.test(a.name) && ASSET_PREFIX.test(a.name));
   const other = arch === 'arm64' ? /x64|intel/i : /arm64|apple/i;
   return dmgs.find((a) => a.name.toLowerCase().includes(arch)) || dmgs.find((a) => !other.test(a.name)) || null;
 }
@@ -87,13 +91,13 @@ const run = (cmd, args, opts = {}) => new Promise((resolve, reject) => {
   });
 });
 
-function workDir() { return path.join(os.tmpdir(), 'axon-programmer-update'); }
+function workDir() { return path.join(os.tmpdir(), 'universal-servo-programmer-update'); }
 
 /*
  * Each download gets its own fresh folder inside workDir(), so a new download
  * never has to delete anything first. Old folders are removed by clean(),
  * which never throws and never touches the folder currently in use.
- * (1.4.0 deleted workDir() before downloading; if the launch tidy-up was still
+ * (0.1.40 deleted workDir() before downloading; if the launch tidy-up was still
  * deleting the same folder, the two clashed with ENOTEMPTY.)
  */
 let activeDir = null;
@@ -119,7 +123,7 @@ async function freshDir() {
 
 async function check(fetchImpl, current, opts) {
   const res = await fetchImpl(`https://api.github.com/repos/${OWNER}/${REPO}/releases?per_page=30`, {
-    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'AxonServoProgrammer' },
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'UniversalServoProgrammer' },
   });
   if (res.status === 403 || res.status === 429) throw new Error('GitHub is rate-limiting update checks. Try again later.');
   if (!res.ok) throw new Error(`Couldn’t reach GitHub (HTTP ${res.status}).`);
@@ -130,7 +134,7 @@ async function download(fetchImpl, update, onProgress) {
   const dir = await freshDir();
   clean().catch(() => {}); // remove older downloads in the background
   const file = path.join(dir, path.basename(update.asset.name).replace(/[^A-Za-z0-9._-]/g, '_'));
-  const res = await fetchImpl(update.asset.url, { headers: { 'User-Agent': 'AxonServoProgrammer' } });
+  const res = await fetchImpl(update.asset.url, { headers: { 'User-Agent': 'UniversalServoProgrammer' } });
   if (!res.ok || !res.body) throw new Error(`Download failed (HTTP ${res.status}).`);
   const total = Number(res.headers.get('content-length')) || update.asset.size || 0;
   const out = fs.createWriteStream(file);
@@ -181,7 +185,7 @@ async function stage(dmgFile, expectedVersion) {
     const src = path.join(mnt, APP_NAME);
     const plist = path.join(src, 'Contents', 'Info.plist');
     const id = await plistValue(plist, 'CFBundleIdentifier');
-    if (id !== BUNDLE_ID) throw new Error('The downloaded app isn’t Axon Servo Programmer. Update cancelled.');
+    if (id !== BUNDLE_ID) throw new Error('The downloaded app isn’t Universal Servo Programmer. Update cancelled.');
     const ver = await plistValue(plist, 'CFBundleShortVersionString');
     if (compareVersions(ver, expectedVersion.split('-')[0]) !== 0 && compareVersions(ver, expectedVersion) !== 0) {
       throw new Error(`The downloaded app is version ${ver}, expected ${expectedVersion}. Update cancelled.`);

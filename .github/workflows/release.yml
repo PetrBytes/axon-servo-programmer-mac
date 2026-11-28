@@ -54,6 +54,6 @@ jobs:
         run: |
           VER="${{ steps.v.outputs.version }}"
           NOTES="release-notes/v$VER.md"
-          [ -f "$NOTES" ] || printf 'Axon Servo Programmer %s\n' "$VER" > "$NOTES"
-          gh release create "v$VER" "release/Axon-Servo-Programmer-$VER-arm64.dmg" \
+          [ -f "$NOTES" ] || printf 'Universal Servo Programmer %s\n' "$VER" > "$NOTES"
+          gh release create "v$VER" "release/Universal-Servo-Programmer-$VER-arm64.dmg" \
             --title "$VER" --notes-file "$NOTES" --prerelease --target "$GITHUB_SHA"

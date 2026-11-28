@@ -22,6 +22,26 @@ app.commandLine.appendSwitch('disable-features', [
 ].join(','));
 
 /* ------------------------------------------------------------ storage */
+/*
+ * 0.2.0 renamed the app from "Axon Servo Programmer", which moves Electron's
+ * userData folder. On first launch, copy settings, backups, the activity log and
+ * saved browser storage across from the old folder (caches are left behind).
+ */
+function migrateOldData() {
+  try {
+    const now = app.getPath('userData');
+    const old = path.join(app.getPath('appData'), 'Axon Servo Programmer');
+    if (old === now || !fss.existsSync(old) || fss.existsSync(now)) return;
+    const SKIP = new Set(['Cache', 'Code Cache', 'GPUCache', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'Crashpad', 'blob_storage', 'Shared Dictionary', 'SingletonLock', 'SingletonSocket', 'SingletonCookie']);
+    fss.mkdirSync(now, { recursive: true });
+    for (const name of fss.readdirSync(old)) {
+      if (SKIP.has(name)) continue;
+      fss.cpSync(path.join(old, name), path.join(now, name), { recursive: true, errorOnExist: false });
+    }
+  } catch { /* best effort: the app still works with fresh settings */ }
+}
+migrateOldData();
+
 const dataPath = (...p) => path.join(app.getPath('userData'), ...p);
 const backupsDir = () => dataPath('backups');
 const logFile = () => dataPath('activity.log');
@@ -100,7 +120,7 @@ function createWindow() {
     height: 780,
     minWidth: 940,
     minHeight: 640,
-    title: 'Axon Servo Programmer',
+    title: 'Universal Servo Programmer',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 18, y: 18 },
     backgroundColor: bgColor(),
@@ -181,7 +201,7 @@ function buildMenu() {
         { type: 'separator' },
         { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' },
         { type: 'separator' },
-        { label: 'Quit Axon Servo Programmer', accelerator: 'CmdOrCtrl+Q', click: quitShortcut },
+        { label: 'Quit Universal Servo Programmer', accelerator: 'CmdOrCtrl+Q', click: quitShortcut },
       ],
     },
     {
@@ -321,8 +341,8 @@ ipcMain.handle('backups:count', async () => {
 ipcMain.handle('profile:save', async (_e, { suggestedName, data }) => {
   const { canceled, filePath } = await dialog.showSaveDialog(win, {
     title: 'Save Servo Profile',
-    defaultPath: path.join(app.getPath('documents'), `${suggestedName || 'servo'}.axonprofile.json`),
-    filters: [{ name: 'Axon Profile', extensions: ['json'] }],
+    defaultPath: path.join(app.getPath('documents'), `${suggestedName || 'servo'}.servoprofile.json`),
+    filters: [{ name: 'Servo Profile', extensions: ['json'] }],
   });
   if (canceled || !filePath) return null;
   await fs.writeFile(filePath, JSON.stringify(data, null, 2));
@@ -333,7 +353,7 @@ ipcMain.handle('profile:open', async () => {
   const { canceled, filePaths } = await dialog.showOpenDialog(win, {
     title: 'Open Servo Profile',
     defaultPath: app.getPath('documents'),
-    filters: [{ name: 'Axon Profile', extensions: ['json'] }],
+    filters: [{ name: 'Servo Profile', extensions: ['json'] }],
     properties: ['openFile'],
   });
   if (canceled || !filePaths[0]) return null;
@@ -459,7 +479,7 @@ ipcMain.handle('update:install', async () => {
   }
 });
 
-app.setAboutPanelOptions({ applicationName: 'Axon Servo Programmer', credits: 'Unofficial. Not affiliated with Axon.\n' + REPO_URL });
+app.setAboutPanelOptions({ applicationName: 'Universal Servo Programmer', credits: 'Unofficial. Not affiliated with Axon or AGFRC.\n' + REPO_URL });
 
 app.whenReady().then(() => {
   loadSettings();

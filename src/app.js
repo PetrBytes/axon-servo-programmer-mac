@@ -1,4 +1,4 @@
-/* Axon Servo Programmer — renderer */
+/* Universal Servo Programmer — renderer */
 (function () {
   'use strict';
   const A = window.Axon;
@@ -11,7 +11,7 @@
   };
   const DEFAULTS = { theme: 'system', glass: 60, showLog: true, autoRead: true, showDemo: true, logRetention: 'forever', autoUpdate: true, updateInterval: '6h', includePrerelease: true, skippedVersion: '', onboarded: false, doubleQuit: true };
   const native = window.native || {
-    appInfo: async () => ({ version: '1.2.0-dev', repo: 'https://github.com/PetrBytes/axon-servo-programmer-mac' }),
+    appInfo: async () => ({ version: '0.2.0-dev', repo: 'https://github.com/PetrBytes/axon-servo-programmer-mac' }),
     openRepo: async () => window.open('https://github.com/PetrBytes/axon-servo-programmer-mac'),
     openBackups: async () => {},
     getSettings: async () => ({ ...DEFAULTS, ...LS.get('settings', {}) }),
@@ -26,7 +26,7 @@
     clearBackups: async () => 0,
     countBackups: async () => 0,
     setState: () => {},
-    saveProfile: async (n, d) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)])); a.download = n + '.axonprofile.json'; a.click(); return a.download; },
+    saveProfile: async (n, d) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)])); a.download = n + '.servoprofile.json'; a.click(); return a.download; },
     openProfile: async () => null,
     saveBackup: async () => null,
     listBackups: async () => [],
@@ -38,9 +38,9 @@
       const set = (p) => { s = { ...s, ...p }; subs.forEach((f) => f(s)); return s; };
       return {
         state: async () => s,
-        check: async () => { set({ status: 'checking' }); await new Promise((r) => setTimeout(r, 300)); return set({ status: 'available', checkedAt: Date.now(), info: { version: '1.3.0', name: '1.3.0', prerelease: true, notes: '- Example release notes\n- Shown in the browser build', asset: { size: 81e6 } } }); },
+        check: async () => { set({ status: 'checking' }); await new Promise((r) => setTimeout(r, 300)); return set({ status: 'available', checkedAt: Date.now(), info: { version: '0.2.1', name: '0.2.1', prerelease: true, notes: '- Example release notes\n- Shown in the browser build', asset: { size: 81e6 } } }); },
         download: async () => { for (let i = 1; i <= 10; i++) { set({ status: 'downloading', progress: i / 10 }); await new Promise((r) => setTimeout(r, 60)); } return set({ status: 'ready' }); },
-        install: async () => set({ status: 'manual', manualPath: '~/Downloads/Axon-Servo-Programmer-1.3.0-arm64.dmg' }),
+        install: async () => set({ status: 'manual', manualPath: '~/Downloads/Universal-Servo-Programmer-0.2.1-arm64.dmg' }),
         skip: async () => set({ status: 'uptodate', info: null }),
         onState: (f) => subs.push(f),
       };
@@ -807,7 +807,7 @@
     // raw* fields describe what is on *this* servo; never take them from a profile.
     for (const k of Object.keys(next)) if (!k.startsWith('raw') && k in d.settings && typeof d.settings[k] === typeof next[k]) next[k] = clone(d.settings[k]);
     if (!Array.isArray(next.olLevels) || next.olLevels.length !== 3) next.olLevels = clone(st.base.olLevels);
-    // Profiles from 1.4.0 and earlier stored times like 8.16; snap them to the 0.1 s display.
+    // Profiles from 0.1.40 and earlier stored times like 8.16; snap them to the 0.1 s display.
     next.olLevels.forEach((lv) => { if (Number.isFinite(lv.time)) lv.time = olT(Math.round(lv.time / olStep())); });
     st.form = next;
     refresh();
@@ -895,7 +895,7 @@
     const btn = (label, cls, fn) => { const b = el('button', `btn small ${cls || ''}`, label); b.addEventListener('click', fn); actions.appendChild(b); return b; };
     $('updProgress').hidden = true;
     $('updNotes').hidden = true;
-    let title = 'Axon Servo Programmer', sub = `Version ${st.version}`;
+    let title = 'Universal Servo Programmer', sub = `Version ${st.version}`;
     const has = info && ['available', 'downloading', 'ready', 'installing', 'relaunching', 'manual'].includes(u.status);
     if (has) {
       title = `Version ${info.version} is available${info.prerelease ? ' (pre-release)' : ''}`;

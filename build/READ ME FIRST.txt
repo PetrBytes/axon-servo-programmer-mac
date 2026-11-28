@@ -1,15 +1,17 @@
-Axon Servo Programmer for macOS (unofficial)
-============================================
+Universal Servo Programmer for macOS (unofficial)
+==================================================
 
-You need the Axon Servo Programmer (the USB box) and an Axon servo.
+Programs Axon and AGFRC servos. You need the servo programmer (the Axon or
+AGFRC USB box) and a servo plugged into it.
 
-1. Drag "Axon Servo Programmer" onto the Applications folder.
-   (If you have an older version, replace it.)
+1. Drag "Universal Servo Programmer" onto the Applications folder.
+   (Coming from "Axon Servo Programmer"? You can delete the old app. Your
+   settings, backups and log move across the first time you open this one.)
 
 2. The app isn't notarised by Apple. The first time, open Terminal and
    paste this one line:
 
-   xattr -cr "/Applications/Axon Servo Programmer.app" && codesign --force --deep --sign - "/Applications/Axon Servo Programmer.app"
+   xattr -cr "/Applications/Universal Servo Programmer.app" && codesign --force --deep --sign - "/Applications/Universal Servo Programmer.app"
 
    (Or open it, then go to System Settings > Privacy & Security and
    click "Open Anyway".)
@@ -17,4 +19,4 @@ You need the Axon Servo Programmer (the USB box) and an Axon servo.
 3. Open the app. Future versions update themselves from inside the app.
 
 Project page: https://github.com/PetrBytes/axon-servo-programmer-mac
-Unofficial, provided as-is. Not affiliated with Axon.
+Unofficial, provided as-is. Not affiliated with Axon or AGFRC.

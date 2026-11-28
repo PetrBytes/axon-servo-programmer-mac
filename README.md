@@ -1,6 +1,6 @@
-# Axon Servo Programmer for macOS
+# Universal Servo Programmer for macOS
 
-An unofficial Mac app for programming **Axon servos** and **AGFRC servos** with the Axon (or AGFRC) USB programmer.
+*Formerly Axon Servo Programmer.* An unofficial Mac app for programming **Axon servos** and **AGFRC servos** with the Axon (or AGFRC) USB programmer.
 
 > **Pre-release.** This is early software that has been tested against a simulated servo but only lightly on real hardware. Please read the [disclaimer](#disclaimer) before using it.
 
@@ -63,11 +63,12 @@ Firmware updating is intentionally **not** included.
 2. Drag the app into **Applications**.
 3. The app isn't notarised by Apple, so the first time run this in Terminal:
    ```
-   xattr -cr "/Applications/Axon Servo Programmer.app" && codesign --force --deep --sign - "/Applications/Axon Servo Programmer.app"
+   xattr -cr "/Applications/Universal Servo Programmer.app" && codesign --force --deep --sign - "/Applications/Universal Servo Programmer.app"
    ```
+4. Coming from **Axon Servo Programmer** (0.1.x, previously numbered 1.x)? Install this app the same way and delete the old one. Your settings, backups and activity log are copied across the first time you open it. The old app can't update itself to this one because the name changed.
 
 ## Disclaimer
-This software is provided **"as is", without warranty of any kind**. It is an independent, unofficial project and is not made, supported or endorsed by Axon. It was built by reverse engineering the official Windows tool and may contain mistakes, may not support every servo or programmer version, and may stop working if Axon changes their hardware or firmware.
+This software is provided **"as is", without warranty of any kind**. It is an independent, unofficial project and is not made, supported or endorsed by Axon or AGFRC. It was built by reverse engineering the official Windows tools and may contain mistakes, may not support every servo or programmer version, and may stop working if Axon or AGFRC change their hardware or firmware.
 
 By using it you accept that **you do so at your own risk**. The author and contributors are not responsible for any damage to servos, programmers, robots or other equipment, for lost settings, or for any other loss, including problems at competitions. Before relying on it:
 
@@ -85,7 +86,7 @@ Bump `version` in `package.json` (and add `release-notes/vX.Y.Z.md`), then push 
 npm install
 npm start          # run the app
 npm test           # protocol tests
-npx @electron/packager . "Axon Servo Programmer" --platform=darwin --arch=arm64 \
+npx @electron/packager . "Universal Servo Programmer" --platform=darwin --arch=arm64 \
   --icon=build/icon.icns --asar --out=dist --extend-info=build/extra.plist
 ```
 
@@ -120,18 +121,20 @@ The byte layouts are documented in [`src/protocol.js`](src/protocol.js).
 - `scripts/mkudzo.py` – builds a compressed `.dmg` on Linux (`zlib` or `bzip2`)
 
 ## Changelog
-**1.5.0** – AGFRC servo support (AGF type, e.g. A81BHMW): full settings page matching AGFRC's software, with the same write safety rules. Demo mode can simulate an Axon or AGFRC servo.
+Versions before 0.2.0 were released as "Axon Servo Programmer" and originally numbered 1.x (1.4.3 is now 0.1.43, 1.4.0 is 0.1.40, and so on).
 
-**1.4.2** – Fixed in-app updates failing with `ENOTEMPTY` when the update download started while the launch tidy-up was still deleting the previous update's files. Download errors are now labelled as download errors instead of "Couldn’t check".
+**0.2.0** – AGFRC servo support (AGF type, e.g. A81BHMW): full settings page matching AGFRC's software, with the same write safety rules. Demo mode can simulate an Axon or AGFRC servo.
 
-**1.4.1** – Factory reset disabled for UPL servos (as in Windows), ProPTL shown in seconds, overload times rounded to 0.1 s like Windows, Lose PPM Protection moved to Power and the settings Windows doesn't show moved into a collapsed *Advanced signal settings* section.
+**0.1.42** – Fixed in-app updates failing with `ENOTEMPTY` when the update download started while the launch tidy-up was still deleting the previous update's files. Download errors are now labelled as download errors instead of "Couldn’t check".
 
-**1.4.0** – Update check on every launch plus periodic re-checks, confirm-and-result feedback for Clear Cache/Log/Backups, automatic cleanup of update leftovers and large caches, press ⌘Q twice to quit, no white flash on launch, new scrollbar, centred overload values.
+**0.1.41** – Factory reset disabled for UPL servos (as in Windows), ProPTL shown in seconds, overload times rounded to 0.1 s like Windows, Lose PPM Protection moved to Power and the settings Windows doesn't show moved into a collapsed *Advanced signal settings* section.
 
-**1.3.0** – Big CPU/GPU/memory reduction (static theme backgrounds, no live blur, Chromium features trimmed), background polling backoff, snappier UI, button wrapping fix, releases now built and published automatically by GitHub Actions.
+**0.1.40** – Update check on every launch plus periodic re-checks, confirm-and-result feedback for Clear Cache/Log/Backups, automatic cleanup of update leftovers and large caches, press ⌘Q twice to quit, no white flash on launch, new scrollbar, centred overload values.
 
-**1.2.0** – Update checker and installer, new themes (Midnight, Aurora, Sunset, Liquid Glass), one-screen first-launch setup, extra write safety checks, log opens on a new session with history above and retention options, cache size in Settings, demo button toggle, exit to start screen, confirmations for Discard and quitting with unsaved changes, ⌘W no longer closes the app, Write button shows a change count.
+**0.1.30** – Big CPU/GPU/memory reduction (static theme backgrounds, no live blur, Chromium features trimmed), background polling backoff, snappier UI, button wrapping fix, releases now built and published automatically by GitHub Actions.
 
-**1.1.0** – Windows setting names, Sensitivity labels, servo plug/unplug detection with auto-read, Narrow Band/SSR range rescaling, sidebar activity log that persists, Settings window (⌘,), new icon, button hover/press states, smaller DMG.
+**0.1.20** – Update checker and installer, new themes (Midnight, Aurora, Sunset, Liquid Glass), one-screen first-launch setup, extra write safety checks, log opens on a new session with history above and retention options, cache size in Settings, demo button toggle, exit to start screen, confirmations for Discard and quitting with unsaved changes, ⌘W no longer closes the app, Write button shows a change count.
 
-**1.0.0** – First version.
+**0.1.10** – Windows setting names, Sensitivity labels, servo plug/unplug detection with auto-read, Narrow Band/SSR range rescaling, sidebar activity log that persists, Settings window (⌘,), new icon, button hover/press states, smaller DMG.
+
+**0.1.0** – First version.
