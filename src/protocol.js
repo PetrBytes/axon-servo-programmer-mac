@@ -1,11 +1,16 @@
 /*
- * Axon servo programmer protocol (reverse engineered from
- * Axon_Servo_Programming_Software_v1.0.5.exe).
+ * Servo programmer protocol (reverse engineered from
+ * Axon_Servo_Programming_Software_v1.0.5.exe and AGFRC's AllInV2_agf_3.76.exe).
  *
- * USB HID, VID 0x0471 PID 0x13AA. Every exchange is one 64-byte output
- * report followed by one 64-byte input report:
+ * Both tools drive the same USB HID programmer, VID 0x0471 PID 0x13AA, with the
+ * same packets. Every exchange is one 64-byte output report followed by one
+ * 64-byte input report:
  *   out: [0x04, cmd, addrHi, addrLo, len (<=59), data...]
  *   in : [id, status(!=0 ok), err(0 ok for reads), ?, ?, data...]
+ *
+ * The AGFRC tool is a newer build of the same program. On top of Axon's AAS /
+ * ANS / UPL servo types it knows a fourth type (identify byte 0x33) with a
+ * 43-byte parameter block in a different layout. This app calls that type AGF.
  *
  * Works in Node (tests) and in the browser/Electron renderer.
  */
@@ -31,12 +36,36 @@
     FACTORY_DEFAULT: 0x5a,
   };
 
-  // Servo families, as the original tool tells them apart.
+  // Servo families, as the original tools tell them apart.
   const FAMILY = {
     AAS: 'AAS', // standard Axon servos: full parameter page
     UPL: 'UPL', // reduced page: inversion, max power, ProPTL
     ANS: 'ANS', // recognised but the original software exposes no parameters
+    AGF: 'AGF', // AGFRC-style servos (identify type 0x33), e.g. A81BHMW: 43-byte block
   };
+
+  // Parameter block length per family (the AGFRC tool reads 0x2b bytes for type 0x33).
+  const BLOCK_LEN = { AAS: PARAM_LEN, UPL: PARAM_LEN, ANS: PARAM_LEN, AGF: 0x2b };
+  const blockLen = (family) => BLOCK_LEN[family] || PARAM_LEN;
+
+  /*
+   * AGF servos whose firmware's second version byte has 0x5_ or 0x6_ in the high
+   * nibble also have over-temperature (OTP) and over-current (OCP) protection.
+   * The AGFRC tool greys those settings out on every other firmware and then
+   * only writes the first 0x18 bytes instead of 0x1c.
+   */
+  const agfHasOTP = (verByte) => (verByte & 0xf0) === 0x50 || (verByte & 0xf0) === 0x60;
+  const AGF_WRITE_LEN = 0x18;
+  const AGF_WRITE_LEN_OTP = 0x1c;
+  // AGF parameter block layout.
+  const AGF = {
+    damping: 0x01, sensitivity: 0x02, maxPower: 0x06, rangeL: 0x08, rangeR: 0x09, softStart: 0x0a,
+    olPower: 0x0c, olTime: 0x0f, signalByte: 0x12, flags: 0x14, neutral: 0x16, otp: 0x18, ocp: 0x19,
+  };
+  const AGF_SIGNAL_SSR = 0xdc; // byte 0x12 when SANWA SR is on
+  const AGF_SIGNAL_UR = 0x8f; // byte 0x12 when FUTABA UR is on
+  const AGF_OL_STEP = 0.077; // seconds per raw overload time step (AGF: 1 / 12.987)
+  const SIGNAL_MODES = ['Standard', 'FUTABA SR', 'SANWA SR', 'FUTABA UR'];
 
   const PPM_RANGES = [
     { label: '500 – 2500 µs', hi: 0x3bd0, lo: 0x0bf6 },
@@ -59,6 +88,17 @@
     olTime: [0, 26], // seconds (byte * 0.102)
     uplMaxPower: [100, 255],
     uplProPTL: [0, 255],
+    // AGF limits, as the AGFRC tool sets its controls for type 0x33 servos.
+    agfRange: [10, 255],
+    agfNeutral: [-25, 25],
+    agfSensitivity: [5, 100],
+    agfMaxPower: [25, 255],
+    agfDamping: [1, 255],
+    agfSoftStart: [1, 11], // Level 11 is stored as 0xff
+    agfOlPower: [1, 100], // percent
+    agfOlTime: [0, 18], // seconds
+    agfOTP: [50, 100], // °C
+    agfOCP: [1, 20], // A
   };
 
   /*
@@ -78,7 +118,13 @@
   const WRITABLE = {
     AAS: new Set([...range(0x00, 0x06), 0x0a, 0x0b, 0x0c, 0x0f, 0x11, 0x12, 0x13, 0x25, ...range(0x27, 0x2c), ...range(0x35, 0x3a)]),
     UPL: new Set([0x12, 0x25, 0x36]),
+    // Bytes the AGFRC tool's type-0x33 encoder sets from the visible controls.
+    // (It also rewrites 0x00 and 0x07 from a hidden factory page; they are kept as read.)
+    AGF: new Set([0x01, 0x02, 0x06, 0x08, 0x09, 0x0a, ...range(0x0c, 0x11), 0x12, 0x14, 0x16, 0x17]),
   };
+  const WRITABLE_AGF_OTP = new Set([...WRITABLE.AGF, 0x18, 0x19]);
+  /** The writable bytes for a family; AGF depends on whether the firmware has OTP/OCP. */
+  const writableFor = (family, caps) => (family === FAMILY.AGF && caps && caps.otp ? WRITABLE_AGF_OTP : WRITABLE[family]);
 
   /*
    * SAFETY. Families the Windows software lets you factory-reset. Its Default
@@ -88,6 +134,10 @@
 
   // Manufacture date (0x30-0x32) and model name (0x40-0x47).
   const IDENTITY_BYTES = [0x30, 0x31, 0x32, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47];
+  // AGF: manufacture date (0x1f day, 0x20 month, 0x21 year) and model name (0x22-0x29).
+  const AGF_IDENTITY_BYTES = [0x1f, 0x20, 0x21, ...range(0x22, 0x29)];
+  const identityBytes = (family) => (family === FAMILY.AGF ? AGF_IDENTITY_BYTES : IDENTITY_BYTES);
+  const nameAt = (family) => (family === FAMILY.AGF ? 0x22 : 0x40);
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const clamp = (v, [a, b]) => Math.min(b, Math.max(a, v));
@@ -103,16 +153,15 @@
 
   /* ---------------------------------------------------------------- codec */
 
-  function decodeInfo(P) {
+  function decodeInfo(P, family = FAMILY.AAS) {
+    const at = nameAt(family);
     let name = '';
     for (let i = 0; i < 8; i++) {
-      const c = P[0x40 + i];
+      const c = P[at + i];
       name += c === 0x2a || c === 0 ? ' ' : String.fromCharCode(c);
     }
-    return {
-      name: name.trim(),
-      manufactured: `${2000 + P[0x32]}/${P[0x31]}/${P[0x30]}`,
-    };
+    const [d, m, y] = family === FAMILY.AGF ? [P[0x1f], P[0x20], P[0x21]] : [P[0x30], P[0x31], P[0x32]];
+    return { name: name.trim(), manufactured: `${2000 + y}/${m}/${d}` };
   }
 
   function decodeAAS(P) {
@@ -223,25 +272,126 @@
     return P;
   }
 
-  function decode(family, P) {
+  /* AGF (type 0x33). Mirrors the AGFRC tool's decoder (0x4084b8) and encoder (0x40ad80). */
+  const agfOlPowerOf = olPowerOf;
+  const agfOlTimeOf = (b) => Math.round(b * AGF_OL_STEP * 10) / 10;
+  const s16le = (p, i) => { const v = p[i] | (p[i + 1] << 8); return v & 0x8000 ? v - 0x10000 : v; };
+
+  function agfSignalOf(P) {
+    const f = P[AGF.flags];
+    if (f & 0x10) return 1; // FUTABA SR (the AGFRC tool checks this one first)
+    if (f & 0x80) {
+      if (P[AGF.signalByte] === AGF_SIGNAL_SSR) return 2;
+      if (P[AGF.signalByte] === AGF_SIGNAL_UR) return 3;
+    }
+    return 0;
+  }
+
+  function decodeAGF(P, caps = {}) {
+    const f = P[AGF.flags];
+    const ss = P[AGF.softStart];
+    const s = {
+      rangeR: P[AGF.rangeR],
+      rangeL: P[AGF.rangeL],
+      neutral: s16le(P, AGF.neutral),
+      sensitivity: P[AGF.sensitivity],
+      maxPower: P[AGF.maxPower],
+      damping: P[AGF.damping],
+      inversion: !!(f & 0x01),
+      signal: agfSignalOf(P),
+      lostPPM: f & 0x40 ? (f & 0x08 ? 2 : 1) : 0,
+      // 1..10 as stored; anything above 10 (the tool writes 0xff) is Level 11. 0 = not set.
+      softStart: ss > 10 ? 11 : ss,
+      rawSoftStart: ss,
+      overload: true, // always on for this type; the AGFRC tool has no switch for it
+      olLevels: [],
+    };
+    for (let i = 0; i < 3; i++) {
+      const rp = P[AGF.olPower + i], rt = P[AGF.olTime + i];
+      s.olLevels.push({ power: agfOlPowerOf(rp), time: agfOlTimeOf(rt), rawPower: rp, rawTime: rt });
+    }
+    if (caps.otp) {
+      s.otp = P[AGF.otp];
+      s.ocp = Math.round(P[AGF.ocp]) / 10;
+      s.rawOCP = P[AGF.ocp];
+    }
+    return s;
+  }
+
+  function encodeAGF(src, s, caps = {}) {
+    const P = Uint8Array.from(src);
+    const L = LIMITS;
+    // Soft start: Level 1-10 stored as 1-10, Level 11 as 0xff. Keep the raw byte if untouched.
+    const lvl = s.softStart | 0;
+    if (s.rawSoftStart !== undefined && lvl === (s.rawSoftStart > 10 ? 11 : s.rawSoftStart)) P[AGF.softStart] = s.rawSoftStart & 0xff;
+    else { const c = clamp(lvl, L.agfSoftStart); P[AGF.softStart] = c === 11 ? 0xff : c; }
+    P[AGF.rangeR] = clamp(s.rangeR | 0, L.agfRange);
+    P[AGF.rangeL] = clamp(s.rangeL | 0, L.agfRange);
+    const n = clamp(s.neutral | 0, L.agfNeutral) & 0xffff; // int16, little endian
+    P[AGF.neutral] = n & 0xff; P[AGF.neutral + 1] = (n >> 8) & 0xff;
+    P[AGF.damping] = clamp(s.damping | 0, L.agfDamping);
+    P[AGF.maxPower] = clamp(s.maxPower | 0, L.agfMaxPower);
+    P[AGF.sensitivity] = clamp(s.sensitivity | 0, L.agfSensitivity);
+
+    if (s.inversion) P[AGF.flags] |= 0x01; else P[AGF.flags] &= 0xfe;
+
+    // Signal mode. Keep everything as read unless the user picked a different mode,
+    // so an unrecognised bit pattern is never "tidied up" by accident.
+    const sig = clamp(s.signal | 0, [0, 3]);
+    if (sig !== agfSignalOf(src)) {
+      if (sig === 1) { P[AGF.flags] |= 0x10; P[AGF.flags] &= 0x7f; }
+      else {
+        P[AGF.flags] &= 0xef;
+        if (sig === 2 || sig === 3) { P[AGF.flags] |= 0x80; P[AGF.signalByte] = sig === 2 ? AGF_SIGNAL_SSR : AGF_SIGNAL_UR; }
+        else P[AGF.flags] &= 0x7f;
+      }
+    }
+
+    (s.olLevels || []).slice(0, 3).forEach((lv, i) => {
+      P[AGF.olPower + i] = lv.rawPower !== undefined && lv.power === agfOlPowerOf(lv.rawPower)
+        ? lv.rawPower
+        : clamp(Math.round((clamp(lv.power, L.agfOlPower) * 255) / 100), [0, 255]);
+      P[AGF.olTime + i] = lv.rawTime !== undefined && lv.time === agfOlTimeOf(lv.rawTime)
+        ? lv.rawTime
+        : clamp(Math.round(clamp(lv.time, L.agfOlTime) / AGF_OL_STEP), [0, 255]);
+    });
+
+    const lost = clamp(s.lostPPM | 0, [0, 2]);
+    if (lost === 0) P[AGF.flags] &= 0xb7;
+    else if (lost === 1) { P[AGF.flags] &= 0xf7; P[AGF.flags] |= 0x40; }
+    else P[AGF.flags] |= 0x48;
+
+    if (caps.otp) {
+      P[AGF.otp] = clamp(Math.round(s.otp), L.agfOTP);
+      P[AGF.ocp] = s.rawOCP !== undefined && s.ocp === Math.round(s.rawOCP) / 10
+        ? s.rawOCP
+        : Math.round(clamp(s.ocp, L.agfOCP) * 10);
+    }
+    return P;
+  }
+
+  function decode(family, P, caps) {
     if (family === FAMILY.AAS) return decodeAAS(P);
     if (family === FAMILY.UPL) return decodeUPL(P);
+    if (family === FAMILY.AGF) return decodeAGF(P, caps);
     return {};
   }
-  function encode(family, P, s) {
+  function encode(family, P, s, caps) {
     if (family === FAMILY.AAS) return encodeAAS(P, s);
     if (family === FAMILY.UPL) return encodeUPL(P, s);
+    if (family === FAMILY.AGF) return encodeAGF(P, s, caps);
     throw new ProtocolError('This servo type has no writable parameters.');
   }
 
   /* -------------------------------------------------------------- checks */
 
   /** Returns a reason string if a block is clearly not a valid parameter block. */
-  function hardCheck(P) {
-    if (!P || P.length !== PARAM_LEN) return 'the servo returned the wrong amount of data.';
+  function hardCheck(P, family = FAMILY.AAS) {
+    if (!P || P.length !== blockLen(family)) return 'the servo returned the wrong amount of data.';
     const first = P[0];
     if (P.every((b) => b === first)) return 'the servo returned blank data (every byte the same).';
-    for (let i = 0x40; i < 0x48; i++) {
+    const at = nameAt(family);
+    for (let i = at; i < at + 8; i++) {
       const c = P[i];
       if (c !== 0 && (c < 0x20 || c > 0x7e)) return 'the servo name area contains unexpected data.';
     }
@@ -255,6 +405,18 @@
    */
   function softCheck(family, P) {
     const w = [];
+    if (family === FAMILY.AGF) {
+      const inR = (v, [a, b]) => v >= a && v <= b;
+      if (!inR(P[AGF.rangeR], LIMITS.agfRange) || !inR(P[AGF.rangeL], LIMITS.agfRange)) w.push('Travel Range is outside 10–255');
+      if (!inR(s16le(P, AGF.neutral), LIMITS.agfNeutral)) w.push('Servo Neutral is outside −25…25');
+      if (!inR(P[AGF.sensitivity], LIMITS.agfSensitivity)) w.push('Sensitivity is outside 5–100');
+      if (!inR(P[AGF.maxPower], LIMITS.agfMaxPower)) w.push('PWM Power is below 25');
+      if (P[AGF.damping] === 0) w.push('Damping Factor is 0');
+      const ss = P[AGF.softStart];
+      if (!(ss <= 10 || ss === 0xff)) w.push('Soft Start byte is not one the AGFRC software writes');
+      if ((P[AGF.flags] & 0x80) && !(P[AGF.flags] & 0x10) && P[AGF.signalByte] !== AGF_SIGNAL_SSR && P[AGF.signalByte] !== AGF_SIGNAL_UR) w.push('signal mode is not one the AGFRC software knows');
+      return w;
+    }
     if (family !== FAMILY.AAS) return w;
     const hi = u16(P, 0);
     const known = [...PPM_RANGES, NB_RANGE, SSR_RANGE].map((r) => r.hi);
@@ -349,15 +511,17 @@
         let family = null;
         if (d[0] === 3 && d[2] === 1) family = FAMILY.AAS;
         else if (d[0] === 2 && d[2] === 1) family = FAMILY.ANS;
+        else if (d[0] === 0x33 && d[2] === 1) family = FAMILY.AGF;
         else if (d[0] === 4) family = FAMILY.UPL;
-        return { family, version, raw: Array.from(d) };
+        const caps = family === FAMILY.AGF ? { otp: agfHasOTP(d[1]) } : {};
+        return { family, version, caps, raw: Array.from(d) };
       });
     }
 
     /**
-     * Presence check, exactly like the Windows tool's 300 ms timer:
+     * Presence check, exactly like the Windows tools' polling timer:
      * one identify packet; a servo is present only if the reply is
-     * status 1 / error 0 and the type is AAS (3) or UPL (4) with byte 2 == 1.
+     * status 1 / error 0, byte 2 == 1 and the type is AAS (3), AGF (0x33) or UPL (4).
      * Never throws for a missing servo; resolves null instead.
      */
     probe() {
@@ -367,6 +531,7 @@
         const d = r.subarray(5, 9);
         if (d[2] !== 1) return null;
         if (d[0] === 3) return FAMILY.AAS;
+        if (d[0] === 0x33) return FAMILY.AGF;
         if (d[0] === 4) return FAMILY.UPL;
         return null;
       });
@@ -376,13 +541,13 @@
     readServo() {
       return this._lock(async () => {
         const id = await this._identify();
-        if (!id.family) throw new ProtocolError('No servo detected. Check the servo is plugged into the programmer.');
-        const block = await this._read(CMD.READ_PARAMS, 0, PARAM_LEN);
+        if (!id.family) throw new ProtocolError(`No supported servo detected (identify ${id.raw.map((b) => b.toString(16).padStart(2, '0')).join(' ')}). Check the servo is plugged into the programmer.`);
+        const block = await this._read(CMD.READ_PARAMS, 0, blockLen(id.family));
         return {
           ...id,
-          ...(id.family === FAMILY.ANS ? { name: '', manufactured: '' } : decodeInfo(block)),
+          ...(id.family === FAMILY.ANS ? { name: '', manufactured: '' } : decodeInfo(block, id.family)),
           block,
-          settings: decode(id.family, block),
+          settings: decode(id.family, block, id.caps),
         };
       });
     }
@@ -399,44 +564,51 @@
       return this._lock(async () => {
         const id = await this._identify();
         if (!id.family) throw new ProtocolError('No servo detected.');
-        if (!WRITABLE[id.family]) throw new ProtocolError('This servo type has no writable parameters.');
+        const writable = writableFor(id.family, id.caps);
+        if (!writable) throw new ProtocolError('This servo type has no writable parameters.');
         if (expect && (expect.family !== id.family || expect.version !== id.version)) {
           throw new ProtocolError('A different servo is plugged in now. Nothing was written. Read it first.');
         }
-        const current = await this._read(CMD.READ_PARAMS, 0, PARAM_LEN);
-        const sanity = hardCheck(current);
+        const len = blockLen(id.family);
+        const current = await this._read(CMD.READ_PARAMS, 0, len);
+        const sanity = hardCheck(current, id.family);
         if (sanity) throw new ProtocolError(`Refusing to write: ${sanity} Nothing was written.`);
         if (expect && expect.block) {
-          for (const i of IDENTITY_BYTES) {
+          for (const i of identityBytes(id.family)) {
             if (current[i] !== expect.block[i]) throw new ProtocolError('A different servo is plugged in now. Nothing was written. Read it first.');
           }
         }
 
         let next;
         if (rawBlock) {
-          if (rawBlock.length !== PARAM_LEN) throw new ProtocolError('Backup has the wrong size. Nothing was written.');
+          if (rawBlock.length !== len) throw new ProtocolError('Backup has the wrong size. Nothing was written.');
           next = Uint8Array.from(current);
-          for (const i of WRITABLE[id.family]) next[i] = rawBlock[i];
+          for (const i of writable) next[i] = rawBlock[i];
         } else {
-          next = encode(id.family, current, settings);
+          next = encode(id.family, current, settings, id.caps);
         }
-        if (next.length !== PARAM_LEN) throw new ProtocolError('Bad parameter block length.');
+        if (next.length !== len) throw new ProtocolError('Bad parameter block length.');
         // Belt and braces: anything outside the writable set must be untouched.
-        for (let i = 0; i < PARAM_LEN; i++) {
-          if (!WRITABLE[id.family].has(i) && next[i] !== current[i]) {
+        for (let i = 0; i < len; i++) {
+          if (!writable.has(i) && next[i] !== current[i]) {
             throw new ProtocolError(`Internal safety check failed (byte 0x${i.toString(16)}). Nothing was written.`);
           }
         }
         let changed = 0;
-        for (let i = 0; i < PARAM_LEN; i++) if (next[i] !== current[i]) changed++;
-        if (changed) await this._write(CMD.WRITE_PARAMS, 0, next);
+        for (let i = 0; i < len; i++) if (next[i] !== current[i]) changed++;
+        if (changed) {
+          // AGF: like the AGFRC tool, send only the settings area at the start of the block
+          // (0x18 bytes, or 0x1c with OTP/OCP). Name, date and the rest are never sent.
+          const sendLen = id.family === FAMILY.AGF ? (id.caps.otp ? AGF_WRITE_LEN_OTP : AGF_WRITE_LEN) : len;
+          await this._write(CMD.WRITE_PARAMS, 0, next.subarray(0, sendLen));
+        }
 
-        const back = await this._read(CMD.READ_PARAMS, 0, PARAM_LEN);
+        const back = await this._read(CMD.READ_PARAMS, 0, len);
         const mismatch = [];
-        for (let i = 0; i < PARAM_LEN; i++) if (back[i] !== next[i]) mismatch.push(i);
+        for (let i = 0; i < len; i++) if (back[i] !== next[i]) mismatch.push(i);
         return {
-          ...id, ...decodeInfo(back), block: back,
-          settings: decode(id.family, back), previous: current, mismatch, changedBytes: changed,
+          ...id, ...decodeInfo(back, id.family), block: back,
+          settings: decode(id.family, back, id.caps), previous: current, mismatch, changedBytes: changed,
         };
       });
     }
@@ -444,7 +616,7 @@
     factoryDefault() {
       return this._lock(async () => {
         const id = await this._identify().catch(() => ({}));
-        if (!id.family || !WRITABLE[id.family]) throw new ProtocolError('No supported servo detected. Nothing was reset.');
+        if (!id.family || !writableFor(id.family, id.caps)) throw new ProtocolError('No supported servo detected. Nothing was reset.');
         if (!FACTORY_RESET.has(id.family)) throw new ProtocolError(`Factory reset isn't available for ${id.family} servos (the Windows software doesn't allow it either). Nothing was reset.`);
         const r = await this._read(CMD.FACTORY_DEFAULT, 0, 1);
         if (r[0] !== 0xaa) throw new ProtocolError("Servo refused factory reset.");
@@ -455,10 +627,44 @@
 
   /* ------------------------------------------------------- mock (tests/demo) */
 
+  /*
+   * An AGF block with the values the AGFRC tool showed for an A81BHMW
+   * (firmware V320102, made 2024/6/12): Travel Range 130/130, Neutral 0,
+   * Damping 120, PWM 92.2 %, Sensitivity 25, Soft Start Level 8, Keep Position,
+   * overload 79.2 %/4.0 s, 45.1 %/8.0 s, 32.2 %/12.0 s.
+   */
+  function mockAGFBlock() {
+    const P = new Uint8Array(0x2b);
+    P[0x00] = 0x0c; P[0x07] = 0x14; // hidden factory-page values: never written by this app
+    P[AGF.damping] = 120; P[AGF.sensitivity] = 25; P[AGF.maxPower] = 235;
+    P[AGF.rangeL] = 130; P[AGF.rangeR] = 130; P[AGF.softStart] = 8;
+    [202, 115, 82].forEach((b, i) => (P[AGF.olPower + i] = b));
+    [52, 104, 156].forEach((b, i) => (P[AGF.olTime + i] = b));
+    P[AGF.signalByte] = 0x46; P[AGF.flags] = 0x40;
+    P[AGF.otp] = 0x50; P[AGF.ocp] = 50;
+    P[0x1a] = 0x33; P[0x1b] = 0x07; P[0x1c] = 0x5a; P[0x1d] = 0x01; P[0x1e] = 0x9c; // opaque
+    P[0x1f] = 12; P[0x20] = 6; P[0x21] = 24;
+    'A81BHMW'.padEnd(8, '*').split('').forEach((c, i) => (P[0x22 + i] = c.charCodeAt(0)));
+    P[0x2a] = 0xa7; // opaque
+    return P;
+  }
+
   class MockServo {
-    constructor({ family = FAMILY.AAS, moduleState = 1 } = {}) {
+    constructor({ family = FAMILY.AAS, moduleState = 1, otp = false } = {}) {
       this.module = moduleState;
-      this.type = family === FAMILY.UPL ? [4, 0x01, 0x01, 0x03] : family === FAMILY.ANS ? [2, 0x01, 0x01, 0x00] : [3, 0x02, 0x01, 0x05];
+      this.type = family === FAMILY.UPL ? [4, 0x01, 0x01, 0x03]
+        : family === FAMILY.ANS ? [2, 0x01, 0x01, 0x00]
+        : family === FAMILY.AGF ? [0x33, otp ? 0x52 : 0x32, 0x01, 0x02]
+        : [3, 0x02, 0x01, 0x05];
+      this.writes = [];
+      if (family === FAMILY.AGF) {
+        this.P = mockAGFBlock();
+        this.factory = Uint8Array.from(this.P);
+        this.status = new Uint8Array(0x20);
+        this.present = true;
+        this.packets = [];
+        return;
+      }
       const P = new Uint8Array(PARAM_LEN);
       put16(P, 0, 0x3bd0); put16(P, 2, 0x0bf6);
       P[4] = P[5] = 255; P[6] = 128; P[0x0c] = 0x10;
@@ -488,7 +694,11 @@
         [CMD.READ_PARAMS]: () => this.P,
         [CMD.FACTORY_DEFAULT]: () => { this.P = Uint8Array.from(this.factory); return Uint8Array.of(0xaa); },
       }[cmd];
-      if (cmd === CMD.WRITE_PARAMS) { this.P.set(out.subarray(5, 5 + n), addr); return r; }
+      if (cmd === CMD.WRITE_PARAMS) {
+        if (addr + n > this.P.length) { r[1] = 0; return r; }
+        this.writes.push({ addr, len: n });
+        this.P.set(out.subarray(5, 5 + n), addr); return r;
+      }
       if (cmd === CMD.MODULE_INIT) { this.module = 1; return r; }
       if (!src) { r[1] = 0; return r; }
       const d = src();
@@ -500,8 +710,9 @@
 
   return {
     VENDOR_ID, PRODUCT_ID, REPORT_ID, PARAM_LEN, CMD, FAMILY, LIMITS,
-    PPM_RANGES, NB_RANGE, SSR_RANGE, LOST_PPM,
+    PPM_RANGES, NB_RANGE, SSR_RANGE, LOST_PPM, SIGNAL_MODES, AGF, AGF_OL_STEP,
     Programmer, MockServo, ProtocolError,
     decode, encode, decodeInfo, hardCheck, softCheck, WRITABLE, FACTORY_RESET, ALLOWED_CMDS, IDENTITY_BYTES,
+    AGF_IDENTITY_BYTES, blockLen, writableFor, identityBytes, agfHasOTP,
   };
 });

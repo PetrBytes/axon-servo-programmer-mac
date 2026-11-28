@@ -168,11 +168,44 @@
       { key: 'proPTL', label: 'ProPTL', help: 'Protection time, shown in seconds like the Windows software.', type: 'slider', min: 0, max: 255, fmt: secOf },
     ] },
   ];
+  // AGF servos (identify type 0x33, e.g. AGFRC A81BHMW). Names and ranges follow AGFRC's Windows software.
+  const SOFT_LEVELS = Array.from({ length: 11 }, (_, i) => `Level ${i + 1}`);
+  const AGF_SCHEMA = [
+    { title: 'Motion', rows: [
+      { key: 'rangeR', label: 'Travel Range R', help: 'How far the servo turns to one side of centre. Higher = more travel.', type: 'slider', min: 10, max: 255 },
+      { key: 'rangeL', label: 'Travel Range L', help: 'How far the servo turns to the other side. Set both the same for symmetric travel.', type: 'slider', min: 10, max: 255 },
+      { key: 'neutral', label: 'Servo Neutral', help: 'Trims the centre point. 0 = factory centre.', type: 'slider', min: -25, max: 25 },
+      { key: 'sensitivity', label: 'Sensitivity', help: 'Deadband: how small a signal change the servo reacts to. Lower = reacts to smaller changes.', type: 'slider', min: 5, max: 100 },
+      { key: 'inversion', label: 'Inversion', help: 'Reverses the direction of rotation.', type: 'switch' },
+    ] },
+    { title: 'Power', rows: [
+      { key: 'maxPower', label: 'PWM Power', help: 'Maximum motor drive. Lower it to reduce current draw, heat and brownouts.', type: 'slider', min: 25, max: 255, fmt: pctOf },
+      { key: 'damping', label: 'Damping Factor', help: 'How strongly the servo slows down as it reaches the target. Higher = softer stop.', type: 'slider', min: 1, max: 255 },
+      { key: 'softStart', label: 'Soft Start', help: 'How the servo eases into position at power-up, using the same levels as the AGFRC software.', type: 'select', options: SOFT_LEVELS, offset: 1 },
+      { key: 'lostPPM', label: 'Lose PPM Protection', help: 'What the servo does if the signal stops (e.g. robot disabled or cable unplugged).', type: 'select', options: LOST },
+    ] },
+    { title: 'Protection', when: (s) => s.caps && s.caps.otp, rows: [
+      { key: 'otp', label: 'OTP', win: 'Over-temperature', help: 'Temperature at which the servo protects itself.', type: 'slider', min: 50, max: 100, fmt: (v) => `${v} °C` },
+      { key: 'ocp', label: 'OCP', win: 'Over-current', help: 'Current limit.', type: 'slider', min: 1, max: 20, step: 0.1, fmt: (v) => `${v.toFixed(1)} A` },
+    ] },
+    { title: 'Advanced signal settings', collapsed: true, note: 'For RC car radios. Leave on Standard for FTC (REV hubs send standard 500~2500 µs servo pulses).', rows: [
+      { key: 'signal', label: 'Signal mode', help: 'FUTABA SR / SANWA SR / FUTABA UR are high-speed modes for those radio brands only. A servo in one of these modes will not respond normally to an FTC hub.', type: 'seg', options: A.SIGNAL_MODES },
+    ] },
+    { title: 'Over Load Protection', wide: true, custom: 'overload' },
+  ];
   const LABELS = {
     range: 'Range', neutral: 'Middle Position', deadband: 'Sensitivity', inversion: 'Inversion',
     maxPower: 'Max Power', damping: 'Damping Factor', softStart: 'Soft Start', ppmRange: 'PPM Range',
     lostPPM: 'Lose PPM Protection', narrowBand: 'Narrow Band', sanwaSSR: 'SANWA SSR', overload: 'Over Load Protection', proPTL: 'ProPTL',
+    rangeR: 'Travel Range R', rangeL: 'Travel Range L', sensitivity: 'Sensitivity', signal: 'Signal mode', otp: 'OTP', ocp: 'OCP',
   };
+  // Labels that read differently on AGF servos (same key, different name in AGFRC's software).
+  const AGF_LABELS = { neutral: 'Servo Neutral', maxPower: 'PWM Power' };
+  const isAGF = () => !!(st.servo && st.servo.family === A.FAMILY.AGF);
+  const labelOf = (k) => (isAGF() && AGF_LABELS[k]) || LABELS[k];
+  // Overload scaling per family: Axon stores 0.102 s per step (max 26 s), AGF 0.077 s (max 18 s).
+  const olStep = () => (isAGF() ? A.AGF_OL_STEP : 0.102);
+  const olMax = () => (isAGF() ? 18 : 26);
 
   /* ------------------------------------------------------------- helpers */
   function el(tag, cls, text) {
@@ -254,6 +287,10 @@
     if (key === 'deadband') return SENS[v] ?? v;
     if (key === 'maxPower') return `${v} (${pctOf(v)})`;
     if (key === 'proPTL') return secOf(v);
+    if (key === 'softStart' && typeof v === 'number') return v >= 1 ? `Level ${v}` : 'Not set';
+    if (key === 'signal') return A.SIGNAL_MODES[v] ?? v;
+    if (key === 'otp') return `${v} °C`;
+    if (key === 'ocp') return `${Number(v).toFixed(1)} A`;
     if (typeof v === 'boolean') return v ? 'On' : 'Off';
     return String(v);
   }
@@ -262,7 +299,7 @@
     const out = [];
     for (const k of Object.keys(LABELS)) {
       if (!(k in a)) continue;
-      if (a[k] !== b[k]) out.push({ key: k, label: LABELS[k], from: fmtVal(k, a[k]), to: fmtVal(k, b[k]) });
+      if (a[k] !== b[k]) out.push({ key: k, label: labelOf(k), from: fmtVal(k, a[k]), to: fmtVal(k, b[k]) });
     }
     if (a.olLevels && b.olLevels && b.overload) {
       a.olLevels.forEach((lv, i) => {
@@ -302,17 +339,20 @@
       row._set = (s) => { inp.checked = !!s[def.key]; inp.disabled = !!(def.disabledWhen && def.disabledWhen(s)); };
     } else if (def.type === 'slider') {
       const body = el('div', 'row-body');
-      const r = Object.assign(document.createElement('input'), { type: 'range', min: def.min, max: def.max, step: 1 });
-      const n = Object.assign(document.createElement('input'), { type: 'number', className: 'num', min: def.min, max: def.max, step: 1 });
+      const step = def.step || 1;
+      // Snap to the step without float noise (0.1 steps stay at one decimal).
+      const snap = (x) => (step === 1 ? Math.round(x) : Math.round(Math.round(x / step) * step * 10) / 10);
+      const r = Object.assign(document.createElement('input'), { type: 'range', min: def.min, max: def.max, step });
+      const n = Object.assign(document.createElement('input'), { type: 'number', className: 'num', min: def.min, max: def.max, step });
       const ro = el('span', 'readout');
       const paint = (v) => {
         r.style.setProperty('--pct', `${((v - def.min) / (def.max - def.min)) * 100}%`);
         ro.textContent = def.fmt ? def.fmt(v) : '';
         ro.hidden = !def.fmt;
       };
-      r.addEventListener('input', () => { const v = +r.value; n.value = v; st.form[def.key] = v; paint(v); markChanged(); });
+      r.addEventListener('input', () => { const v = snap(+r.value); n.value = v; st.form[def.key] = v; paint(v); markChanged(); });
       n.addEventListener('change', () => {
-        let v = Math.round(Number(n.value));
+        let v = snap(Number(n.value));
         if (!Number.isFinite(v)) v = st.form[def.key];
         v = Math.min(def.max, Math.max(def.min, v));
         n.value = v; r.value = v; st.form[def.key] = v; paint(v); markChanged();
@@ -333,7 +373,8 @@
       row._set = (s) => btns.forEach((b, i) => b.classList.toggle('on', s[def.key] === i));
     } else if (def.type === 'select') {
       const sel = document.createElement('select');
-      def.options.forEach((o, i) => sel.appendChild(Object.assign(document.createElement('option'), { value: i, textContent: o })));
+      const off = def.offset || 0; // e.g. Soft Start levels are stored 1-based
+      def.options.forEach((o, i) => sel.appendChild(Object.assign(document.createElement('option'), { value: i + off, textContent: o })));
       sel.addEventListener('change', () => { st.form[def.key] = +sel.value; refresh(); });
       head.appendChild(sel);
       row._set = (s) => { sel.value = s[def.key]; };
@@ -361,10 +402,13 @@
   }
 
   const olP = (b) => Math.round(((b * 100) / 255) * 10) / 10;
-  const olT = (b) => Math.round(b * 0.102 * 10) / 10; // matches protocol olTimeOf
+  const olT = (b) => Math.round(b * olStep() * 10) / 10; // matches protocol olTimeOf / agfOlTimeOf
   function buildOverload() {
     const wrap = el('div');
-    wrap.appendChild(buildRow({ key: 'overload', label: 'Over Load Protection', help: 'When the servo stays stalled, power is cut back in three stages to protect the motor. Each level applies after its time.', type: 'switch' }));
+    const help = 'When the servo stays stalled, power is cut back in three stages to protect the motor. Each level applies after its time.';
+    // AGF servos always have it on (the AGFRC software has no switch for it), so only show the explanation.
+    if (isAGF()) wrap.appendChild(el('p', 'row-help', `${help} Always on for this servo type.`));
+    else wrap.appendChild(buildRow({ key: 'overload', label: 'Over Load Protection', help, type: 'switch' }));
     const row = el('div', 'row');
     row.dataset.key = 'olLevels';
     const t = el('table', 'levels');
@@ -375,14 +419,15 @@
     const inputs = [];
     for (let i = 0; i < 3; i++) {
       const tr = document.createElement('tr');
-      const p = Object.assign(document.createElement('input'), { type: 'number', className: 'num', min: 0, max: 100, step: 0.1 });
-      const s = Object.assign(document.createElement('input'), { type: 'number', className: 'num', min: 0, max: 26, step: 0.1 });
+      const pMin = isAGF() ? 1 : 0, tMax = olMax();
+      const p = Object.assign(document.createElement('input'), { type: 'number', className: 'num', min: pMin, max: 100, step: 0.1 });
+      const s = Object.assign(document.createElement('input'), { type: 'number', className: 'num', min: 0, max: tMax, step: 0.1 });
       const commit = () => {
         const lv = st.form.olLevels[i];
         let pv = Number(p.value); if (!Number.isFinite(pv)) pv = lv.power;
         let sv = Number(s.value); if (!Number.isFinite(sv)) sv = lv.time;
-        pv = Math.min(100, Math.max(0, pv)); sv = Math.min(26, Math.max(0, sv));
-        const pb = Math.round((pv * 255) / 100), sb = Math.round(sv / 0.102);
+        pv = Math.min(100, Math.max(pMin, pv)); sv = Math.min(tMax, Math.max(0, sv));
+        const pb = Math.round((pv * 255) / 100), sb = Math.round(sv / olStep());
         lv.power = olP(pb === lv.rawPower ? lv.rawPower : pb);
         lv.time = olT(sb === lv.rawTime ? lv.rawTime : sb);
         p.value = lv.power; s.value = lv.time; markChanged();
@@ -403,7 +448,9 @@
   function buildForm(family) {
     const form = $('form');
     form.innerHTML = '';
-    for (const sec of family === A.FAMILY.UPL ? UPL : AAS) {
+    const schema = family === A.FAMILY.UPL ? UPL : family === A.FAMILY.AGF ? AGF_SCHEMA : AAS;
+    for (const sec of schema) {
+      if (sec.when && !sec.when(st.servo || {})) continue;
       const card = el('section', `card${sec.wide ? ' wide' : ''}`);
       let box = card;
       if (sec.collapsed) {
@@ -465,13 +512,14 @@
     $('servoChip').textContent = st.present ? 'Connected' : 'Unplugged';
     $('servoChip').classList.toggle('off', !st.present);
     if (lastState.busy !== st.busy || lastState.dirty !== d) { lastState = { busy: st.busy, dirty: d }; native.setState(lastState); }
+    syncDemoButtons();
   }
   let lastState = {};
 
   function showServo(s) {
     st.servo = s;
     $('servoCard').hidden = false;
-    $('servoName').textContent = s.name || 'Axon Servo';
+    $('servoName').textContent = s.name || 'Servo';
     $('servoFamily').textContent = s.family;
     $('servoVersion').textContent = s.version;
     $('servoMade').textContent = s.manufactured || '—';
@@ -479,7 +527,7 @@
       st.base = st.form = null;
       $('editor').hidden = true; $('empty').hidden = false;
       $('emptyTitle').textContent = 'This servo has no adjustable settings';
-      $('emptyText').textContent = 'The Windows software does not expose parameters for this servo type either.';
+      $('emptyText').textContent = 'The Windows software (Axon or AGFRC) does not expose parameters for this servo type either.';
       setEmptyButtons(false);
       updateButtons();
       return;
@@ -488,7 +536,9 @@
     st.form = clone(s.settings);
     $('empty').hidden = true; $('editor').hidden = false;
     $('editorTitle').textContent = s.name || 'Servo Settings';
-    $('editorSub').textContent = s.family === A.FAMILY.UPL ? 'UPL servo. Changes are only sent when you press Write.' : 'Changes are only sent to the servo when you press Write.';
+    $('editorSub').textContent = s.family === A.FAMILY.UPL ? 'UPL servo. Changes are only sent when you press Write.'
+      : s.family === A.FAMILY.AGF ? `AGFRC-type servo (settings as in AGFRC’s software)${s.caps && s.caps.otp ? '' : '. This firmware has no OTP/OCP settings'}. Changes are only sent when you press Write.`
+      : 'Changes are only sent to the servo when you press Write.';
     $('demoPill').hidden = st.mode !== 'demo';
     const warn = A.softCheck(s.family, s.block);
     $('softBanner').hidden = !warn.length;
@@ -512,7 +562,7 @@
     setEmptyButtons(st.mode === 'none');
     updateButtons();
   }
-  const HOME_TEXT = 'Plug the <b>Axon Servo Programmer</b> into your Mac (a USB-C adapter is fine) and connect a servo to it. Its settings load automatically.';
+  const HOME_TEXT = 'Plug the <b>servo programmer</b> (the Axon or AGFRC USB box) into your Mac (a USB-C adapter is fine) and connect an Axon or AGFRC-type servo to it. Its settings load automatically.';
 
   /* -------------------------------------------------------------- busy */
   async function busy(label, fn, { silent = false } = {}) {
@@ -533,7 +583,7 @@
     const servoTxt = st.present ? 'Servo connected' : 'No servo connected';
     if (st.mode === 'demo') setStatus('warn', 'Demo mode', `Simulated · ${servoTxt.toLowerCase()}`);
     else if (st.mode === 'usb') setStatus(st.present ? 'ok' : 'warn', 'Programmer connected', servoTxt);
-    else setStatus('', 'No programmer connected', 'Plug in the Axon Servo Programmer');
+    else setStatus('', 'No programmer connected', 'Plug in the servo programmer');
   }
 
   /* ---------------------------------------------------- servo polling */
@@ -625,6 +675,7 @@
     if (st.mode === 'demo') return;
     await detach();
     st.mode = 'demo';
+    st.demoFamily = A.FAMILY.AAS;
     st.mock = new A.MockServo();
     st.prog = new A.Programmer(st.mock, { delay: 12 });
     log('Demo mode started (simulated programmer)', 'usb');
@@ -749,14 +800,15 @@
     try { res = await native.openProfile(); } catch (e) { toast(`Couldn’t open profile: ${e.message}`, 'bad'); return; }
     if (!res) return;
     const d = res.data;
-    if (!d || d.app !== 'axon-mac' || !d.settings) { toast('That file isn’t an Axon profile.', 'bad'); return; }
+    if (!d || d.app !== 'axon-mac' || !d.settings) { toast('That file isn’t a servo profile from this app.', 'bad'); return; }
     if (!st.servo || !st.base) { toast('Plug in and read a servo first, then open the profile to apply it.', 'warn'); return; }
     if (d.family !== st.servo.family) { toast(`That profile is for ${d.family} servos, but this servo is ${st.servo.family}.`, 'bad'); return; }
     const next = clone(st.base);
-    for (const k of Object.keys(next)) if (k in d.settings && typeof d.settings[k] === typeof next[k]) next[k] = clone(d.settings[k]);
+    // raw* fields describe what is on *this* servo; never take them from a profile.
+    for (const k of Object.keys(next)) if (!k.startsWith('raw') && k in d.settings && typeof d.settings[k] === typeof next[k]) next[k] = clone(d.settings[k]);
     if (!Array.isArray(next.olLevels) || next.olLevels.length !== 3) next.olLevels = clone(st.base.olLevels);
     // Profiles from 1.4.0 and earlier stored times like 8.16; snap them to the 0.1 s display.
-    next.olLevels.forEach((lv) => { if (Number.isFinite(lv.time)) lv.time = olT(Math.round(lv.time / 0.102)); });
+    next.olLevels.forEach((lv) => { if (Number.isFinite(lv.time)) lv.time = olT(Math.round(lv.time / olStep())); });
     st.form = next;
     refresh();
     toast(`Loaded ${res.name}. Review the changes, then press Write.`, 'ok');
@@ -764,7 +816,7 @@
 
   async function restoreBackup() {
     if (!st.prog || !st.servo || !st.present) { toast('Plug in and read a servo first, then restore a backup to it.', 'warn', { quiet: true }); return; }
-    const list = (await native.listBackups()).filter((b) => b.family === st.servo.family && Array.isArray(b.block) && b.block.length === A.PARAM_LEN);
+    const list = (await native.listBackups()).filter((b) => b.family === st.servo.family && Array.isArray(b.block) && b.block.length === A.blockLen(st.servo.family));
     if (!list.length) { toast('No backups for this servo type yet. One is saved every time a servo is read.', 'warn', { quiet: true }); return; }
     let chosen = 0;
     const ul = el('ul', 'backup-list');
@@ -796,13 +848,28 @@
     if (!navigator.hid) { toast('USB HID is not available here.', 'bad'); return; }
     const d = await H.findDevice();
     if (d) attach(d);
-    else toast('No Axon Servo Programmer found. Check the cable is a data cable (not charge-only), try another port or adapter.', 'warn');
+    else toast('No servo programmer found. Check the cable is a data cable (not charge-only), try another port or adapter.', 'warn');
   }
 
+  // Demo mode: unplug the simulated servo, then plug in a simulated Axon or AGFRC-type servo.
+  function demoPlugIn(family) {
+    if (!st.mock || st.mock.present) return;
+    Object.assign(st.mock, new A.MockServo({ family }), { present: true });
+    $('demoPlug').textContent = 'Unplug servo';
+    syncDemoButtons();
+    pollSoon();
+  }
   function demoTogglePlug() {
     if (!st.mock) return;
-    st.mock.present = !st.mock.present;
-    $('demoPlug').textContent = st.mock.present ? 'Unplug servo' : 'Plug in servo';
+    if (!st.mock.present) { demoPlugIn(A.FAMILY.AAS); return; }
+    st.mock.present = false;
+    $('demoPlug').textContent = 'Plug in servo';
+    pollSoon();
+  }
+  function syncDemoButtons() {
+    const show = st.mode === 'demo' && !!st.mock && !st.mock.present;
+    $('btnDemoAxon').hidden = !show;
+    $('btnDemoAGF').hidden = !show;
   }
 
   /* ----------------------------------------------------- log visibility */
@@ -944,6 +1011,8 @@
   $('btnRestore').addEventListener('click', restoreBackup);
   $('btnConnect').addEventListener('click', connectClick);
   $('btnDemo').addEventListener('click', startDemo);
+  $('btnDemoAxon').addEventListener('click', () => demoPlugIn(A.FAMILY.AAS));
+  $('btnDemoAGF').addEventListener('click', () => demoPlugIn(A.FAMILY.AGF));
   $('btnHome').addEventListener('click', goHome);
   $('demoPill').addEventListener('click', demoTogglePlug);
   $('btnSettings').addEventListener('click', () => openPrefs());

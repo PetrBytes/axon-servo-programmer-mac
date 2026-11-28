@@ -254,3 +254,174 @@ test('overload times show to 0.1 s like Windows, and unedited bytes are kept', a
   for (let b = 0; b < 256; b++) { m.P[0x36] = b; seen.add((await p.readServo()).settings.olLevels[0].time); }
   assert.equal(seen.size, 256);
 });
+
+/* ------------------------------------------------- AGF (identify type 0x33) */
+const agf = (opts = {}) => mk({ family: 'AGF', ...opts });
+
+test('AGF: identified, probed and decoded like the AGFRC tool shows it', async () => {
+  const [m, p] = agf();
+  assert.equal(await p.probe(), 'AGF');
+  const s = await p.readServo();
+  assert.equal(s.family, 'AGF');
+  assert.equal(s.version, 'V320102');
+  assert.equal(s.name, 'A81BHMW');
+  assert.equal(s.manufactured, '2024/6/12');
+  assert.equal(s.caps.otp, false);
+  assert.equal(s.block.length, 0x2b);
+  const reads = m.packets.filter((x) => x[1] === A.CMD.READ_PARAMS);
+  assert.deepEqual(reads.map((x) => [(x[2] << 8) | x[3], x[4]]), [[0, 0x2b]], 'one 43-byte read, like the AGFRC tool');
+  const g = s.settings;
+  assert.deepEqual([g.rangeR, g.rangeL, g.neutral, g.damping, g.sensitivity, g.maxPower, g.softStart, g.lostPPM, g.signal, g.inversion],
+    [130, 130, 0, 120, 25, 235, 8, 1, 0, false]);
+  assert.deepEqual(g.olLevels.map((l) => [l.power, l.time]), [[79.2, 4], [45.1, 8], [32.2, 12]]);
+  assert.equal(g.otp, undefined, 'no OTP/OCP on this firmware');
+  assert.deepEqual(A.softCheck('AGF', s.block), []);
+});
+
+test('AGF: no-change write sends nothing and leaves every byte identical', async () => {
+  const [m, p] = agf();
+  const before = Uint8Array.from(m.P);
+  const s = await p.readServo();
+  const r = await p.writeServo(JSON.parse(JSON.stringify(s.settings)));
+  assert.equal(m.writes.length, 0);
+  assert.deepEqual(Array.from(m.P), Array.from(before));
+  assert.deepEqual(r.mismatch, []);
+});
+
+test('AGF: edits land in the right bytes, and only 0x18 bytes are sent (like AGFRC)', async () => {
+  const [m, p] = agf();
+  const before = Uint8Array.from(m.P);
+  const s = (await p.readServo()).settings;
+  Object.assign(s, { rangeR: 200, rangeL: 90, neutral: -7, damping: 60, sensitivity: 40, maxPower: 128, softStart: 11, lostPPM: 2, inversion: true });
+  s.olLevels[0].power = 50; s.olLevels[2].time = 6.0;
+  await p.writeServo(s);
+  assert.deepEqual(m.writes, [{ addr: 0, len: 0x18 }]);
+  const P = m.P;
+  assert.equal(P[0x09], 200); assert.equal(P[0x08], 90);
+  assert.deepEqual([P[0x16], P[0x17]], [0xf9, 0xff], 'neutral is int16 little endian');
+  assert.equal(P[0x01], 60); assert.equal(P[0x02], 40); assert.equal(P[0x06], 128);
+  assert.equal(P[0x0a], 0xff, 'Level 11 is stored as 0xff');
+  assert.equal(P[0x0c], 128); assert.equal(P[0x11], 78);
+  assert.equal(P[0x0d], before[0x0d], 'untouched overload level kept');
+  assert.equal(P[0x14] & 0x49, 0x49, 'go-neutral + inversion bits');
+  for (let i = 0x18; i < 0x2b; i++) assert.equal(P[i], before[i], `byte 0x${i.toString(16)} untouched`);
+  assert.equal(P[0x00], before[0x00]); assert.equal(P[0x07], before[0x07]);
+  const again = (await p.readServo()).settings;
+  assert.deepEqual([again.rangeR, again.rangeL, again.neutral, again.softStart, again.lostPPM, again.inversion], [200, 90, -7, 11, 2, true]);
+  assert.equal(again.olLevels[0].power, 50.2);
+  assert.equal(again.olLevels[2].time, 6.0);
+});
+
+test('AGF: lost-PPM and signal-mode bits follow the AGFRC encoder', async () => {
+  const [m, p] = agf();
+  const s = (await p.readServo()).settings;
+  s.lostPPM = 0; await p.writeServo(s);
+  assert.equal(m.P[0x14] & 0x48, 0);
+  s.lostPPM = 1; await p.writeServo(s);
+  assert.equal(m.P[0x14] & 0x48, 0x40);
+  s.signal = 1; await p.writeServo(s); // FUTABA SR
+  assert.equal(m.P[0x14] & 0x90, 0x10);
+  s.signal = 2; await p.writeServo(s); // SANWA SR
+  assert.equal(m.P[0x14] & 0x90, 0x80); assert.equal(m.P[0x12], 0xdc);
+  s.signal = 3; await p.writeServo(s); // FUTABA UR
+  assert.equal(m.P[0x14] & 0x90, 0x80); assert.equal(m.P[0x12], 0x8f);
+  assert.equal((await p.readServo()).settings.signal, 3);
+  s.signal = 0; await p.writeServo(s);
+  assert.equal(m.P[0x14] & 0x90, 0);
+  assert.equal((await p.readServo()).settings.signal, 0);
+});
+
+test('AGF: OTP/OCP only on firmware that has them, then 0x1c bytes are sent', async () => {
+  const [m, p] = agf({ otp: true });
+  const s = await p.readServo();
+  assert.equal(s.caps.otp, true);
+  assert.equal(s.settings.otp, 80); assert.equal(s.settings.ocp, 5);
+  s.settings.otp = 70; s.settings.ocp = 7.5;
+  await p.writeServo(s.settings);
+  assert.deepEqual(m.writes, [{ addr: 0, len: 0x1c }]);
+  assert.equal(m.P[0x18], 70); assert.equal(m.P[0x19], 75);
+  // Without OTP firmware, OTP/OCP values in the settings are ignored.
+  const [m2, p2] = agf();
+  const before = Uint8Array.from(m2.P);
+  const s2 = (await p2.readServo()).settings;
+  Object.assign(s2, { otp: 99, ocp: 19 });
+  await p2.writeServo(s2);
+  assert.deepEqual(Array.from(m2.P), Array.from(before));
+  assert.equal(A.agfHasOTP(0x52), true); assert.equal(A.agfHasOTP(0x61), true); assert.equal(A.agfHasOTP(0x32), false);
+});
+
+test('AGF SAFETY: factory reset is refused (greyed out in the AGFRC tool too)', async () => {
+  const [m, p] = agf();
+  await assert.rejects(p.factoryDefault(), /isn't available for AGF/);
+  assert.ok(!m.packets.some((x) => x[1] === A.CMD.FACTORY_DEFAULT));
+});
+
+test('AGF SAFETY: restore never copies name, date or unknown bytes', async () => {
+  const [m, p] = agf();
+  const s = await p.readServo();
+  const backup = Uint8Array.from(m.P);
+  backup[0x22] = 0x5a; backup[0x1f] = 1; backup[0x1c] = 0; backup[0x00] = 0; backup[0x18] = 0x99; backup[0x09] = 77;
+  const r = await p.writeServo(null, { rawBlock: backup, expect: { family: s.family, version: s.version, block: s.block } });
+  assert.equal(m.P[0x22], 'A'.charCodeAt(0)); assert.equal(m.P[0x1f], 12);
+  assert.equal(m.P[0x1c], 0x5a); assert.equal(m.P[0x00], 0x0c); assert.equal(m.P[0x18], 0x50);
+  assert.equal(m.P[0x09], 77, 'writable byte restored');
+  assert.deepEqual(r.mismatch, []);
+  await assert.rejects(p.writeServo(null, { rawBlock: new Uint8Array(0x5f).fill(1) }), /wrong size/);
+});
+
+test('AGF SAFETY: refuses to write if a different servo or an Axon servo was swapped in', async () => {
+  const [m, p] = agf();
+  const s = await p.readServo();
+  const expect = { family: s.family, version: s.version, block: s.block };
+  m.P[0x23] = 'Z'.charCodeAt(0);
+  const before = Uint8Array.from(m.P);
+  s.settings.rangeR = 50;
+  await assert.rejects(p.writeServo(s.settings, { expect }), /different servo/);
+  assert.deepEqual(Array.from(m.P), Array.from(before));
+  const [, pa] = mk();
+  await assert.rejects(pa.writeServo(s.settings, { expect }), /different servo/);
+});
+
+test('AGF SAFETY: every write only changes whitelisted bytes (fuzz)', async () => {
+  for (const otp of [false, true]) {
+    for (let k = 0; k < 200; k++) {
+      const [m, p] = agf({ otp });
+      const before = Uint8Array.from(m.P);
+      const s = await p.readServo();
+      const g = s.settings;
+      const r = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+      Object.assign(g, { rangeR: r(-50, 400), rangeL: r(-50, 400), neutral: r(-300, 300), damping: r(-5, 400), sensitivity: r(-5, 300),
+        maxPower: r(-5, 400), softStart: r(-3, 20), lostPPM: r(-1, 5), signal: r(-1, 6), inversion: !!r(0, 1), otp: r(0, 300), ocp: r(-5, 50) / 2 });
+      g.olLevels.forEach((lv) => { lv.power = r(-10, 200); lv.time = r(-5, 60); });
+      await p.writeServo(g);
+      const W = A.writableFor('AGF', s.caps);
+      for (let i = 0; i < 0x2b; i++) if (!W.has(i)) assert.equal(m.P[i], before[i], `byte 0x${i.toString(16)} changed`);
+      const d = (await p.readServo()).settings;
+      assert.ok(d.rangeR >= 10 && d.rangeL >= 10 && d.neutral >= -25 && d.neutral <= 25 && d.damping >= 1 && d.maxPower >= 25
+        && d.sensitivity >= 5 && d.sensitivity <= 100 && d.softStart >= 1 && d.softStart <= 11);
+      d.olLevels.forEach((lv) => assert.ok(lv.time <= 18.1 && lv.power >= 0.3));
+      if (otp) assert.ok(d.otp >= 50 && d.otp <= 100 && d.ocp >= 1 && d.ocp <= 20);
+      assert.deepEqual(A.softCheck('AGF', m.P), []);
+    }
+  }
+});
+
+test('AGF: unknown signal pattern is preserved unless the user changes it', async () => {
+  const [m, p] = agf();
+  m.P[0x14] |= 0x80; m.P[0x12] = 0x11; // bit 7 with an unrecognised mode byte
+  const s = await p.readServo();
+  assert.equal(s.settings.signal, 0);
+  assert.equal(A.softCheck('AGF', s.block).length, 1);
+  s.settings.rangeR = 120;
+  await p.writeServo(s.settings);
+  assert.equal(m.P[0x14] & 0x80, 0x80); assert.equal(m.P[0x12], 0x11);
+});
+
+test('Axon types are still identified as before alongside AGF', async () => {
+  const [, pu] = mk({ family: 'UPL' });
+  assert.equal(await pu.probe(), 'UPL');
+  const [m, p] = mk();
+  m.type = [0x34, 0x32, 0x01, 0x02]; // unknown type
+  assert.equal(await p.probe(), null);
+  await assert.rejects(p.readServo(), /No supported servo detected \(identify 34 32 01 02\)/);
+});

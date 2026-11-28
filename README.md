@@ -1,20 +1,21 @@
 # Axon Servo Programmer for macOS
 
-An unofficial Mac app for programming **Axon servos** with the Axon USB programmer.
+An unofficial Mac app for programming **Axon servos** and **AGFRC servos** with the Axon (or AGFRC) USB programmer.
 
 > **Pre-release.** This is early software that has been tested against a simulated servo but only lightly on real hardware. Please read the [disclaimer](#disclaimer) before using it.
 
 Axon servos are popular in FIRST Tech Challenge (FTC) because they are strong, programmable and report their position through a fourth feedback wire. The catch is that Axon's programming software only runs on Windows, so teams working on MacBooks end up borrowing a school laptop or a teammate's PC just to change a range or flip a servo's direction before a match. This app lets FTC teams (and anyone else using Axon servos) do all of that on a Mac: plug in the programmer, adjust settings like Range, Sensitivity and Inversion, and write them in seconds. The setting names match the Windows software, so existing team guides and tutorials still make sense.
 
-> Not affiliated with or endorsed by Axon or *FIRST*. Written from scratch by studying how the official Windows tool (v1.0.5) talks to the programmer.
+> Not affiliated with or endorsed by Axon, AGFRC or *FIRST*. Written from scratch by studying how the official Windows tools (Axon v1.0.5 and AGFRC AllInV2 3.76) talk to the programmer.
 
 ## What you need
-- **An Axon Servo Programmer** (the USB box the servo plugs into). This app talks to the programmer, not directly to the servo, so it does nothing without one.
+- **An Axon or AGFRC servo programmer** (the USB box the servo plugs into, USB ID `0471:13AA`). This app talks to the programmer, not directly to the servo, so it does nothing without one.
 - A **data** USB cable. A USB-A → USB-C adapter or hub is fine; the Mac sees the programmer the same way.
 - A Mac with **Apple Silicon** (M1 or newer) running macOS 11 or later.
 
 ## Compatibility
 - Works with the original Axon Servo Programmer (USB ID `0471:13AA`), the one used with Axon's Windows software v1.0.5, and the servos that software can program (it detects them as **AAS** or **UPL** types). Tested against the Windows software with an original Axon MINI, which reads as AAS with the full settings page, and an original Axon MAX, which reads as UPL with only Inversion, PWM Power and ProPTL. Both apps show the same settings and values.
+- **AGFRC servos** (identify type `0x33`, shown as **AGF**), for example ones that read as **A81BHMW**. AGFRC's Windows software is a newer build of Axon's: same programmer, same packets, plus this extra servo type with a 43-byte settings block. Axon's software doesn't know the type, which is why these servos do nothing there. The AGF page shows the same settings as AGFRC's software (Travel Range L/R, Servo Neutral, Sensitivity, PWM Power, Damping, Soft Start level, Lose PPM Protection, Over Load Protection, OTP/OCP on firmware that has them, and the FUTABA SR / SANWA SR / FUTABA UR signal modes). Tested against a simulated servo built from the AGFRC software's encoder and decoder; not yet checked on real hardware.
 - **Axon MK2** (the newer MK2 programmer and MINI/MAX MK2 servos) uses Axon's separate "Software MK2". It hasn't been tested with this app. If an MK2 programmer has a different USB ID, the app simply won't see it and won't touch it.
 - Switching a servo between standard and continuous-rotation mode needs a **firmware flash**, which this app deliberately does not do. Use Axon's Windows software for that.
 
@@ -23,7 +24,8 @@ The app is built so it can't brick a servo:
 - Firmware commands are blocked at the lowest level; only read, write-settings, identify and factory-default commands can ever be sent.
 - A write only changes the same bytes the Windows software changes. Calibration and identity bytes are always copied back unchanged.
 - Writes are refused if a different servo was plugged in since it was read, or if the servo's data looks blank or corrupted.
-- **Default (Factory)** only works on AAS servos. The Windows software greys it out for UPL servos, so this app does too.
+- **Default (Factory)** only works on AAS servos. The Windows software greys it out for UPL and AGF servos, so this app does too.
+- AGF servos: only the settings area at the start of the block is ever sent (24 bytes, or 28 with OTP/OCP), exactly like AGFRC's software. Name, date and unknown bytes are never sent.
 - Every write is read back and verified, and a backup is saved every time a servo is read.
 
 ## Features
@@ -99,11 +101,15 @@ in : [id, status, error, -, -, data...]
 |-----|---------|
 | `0x91` / `0x90` | Programmer status / init |
 | `0x8A` | Identify servo (type + firmware) |
-| `0xCD` | Read the 95-byte parameter block |
+| `0xCD` | Read the parameter block (95 bytes; 43 for AGF) |
 | `0xCB` | Write the parameter block |
 | `0x5A` | Factory default |
 
-The byte layout of the parameter block is documented in [`src/protocol.js`](src/protocol.js).
+Identify returns 4 bytes: type, then three firmware bytes (`V320102` = `32 01 02`). Types: `03` AAS, `04` UPL, `02` ANS, `33` AGF.
+
+AGF block (43 bytes): `01` damping, `02` sensitivity, `06` PWM power, `08`/`09` travel range L/R, `0A` soft start level (11 = `FF`), `0C–0E` overload PWM (×100/255 %), `0F–11` overload time (×0.077 s), `12` signal mode byte, `14` flags (bit 0 inversion, 3 go-neutral, 4 FUTABA SR, 6 lose-PPM protection, 7 SANWA SR / FUTABA UR), `16–17` neutral (int16 little endian), `18` OTP °C, `19` OCP ×0.1 A, `1F–21` manufacture day/month/year, `22–29` name.
+
+The byte layouts are documented in [`src/protocol.js`](src/protocol.js).
 
 ## Project layout
 - `src/protocol.js` – protocol + parameter encoding, with a simulated servo for tests and demo mode
@@ -114,6 +120,8 @@ The byte layout of the parameter block is documented in [`src/protocol.js`](src/
 - `scripts/mkudzo.py` – builds a compressed `.dmg` on Linux (`zlib` or `bzip2`)
 
 ## Changelog
+**1.5.0** – AGFRC servo support (AGF type, e.g. A81BHMW): full settings page matching AGFRC's software, with the same write safety rules. Demo mode can simulate an Axon or AGFRC servo.
+
 **1.4.2** – Fixed in-app updates failing with `ENOTEMPTY` when the update download started while the launch tidy-up was still deleting the previous update's files. Download errors are now labelled as download errors instead of "Couldn’t check".
 
 **1.4.1** – Factory reset disabled for UPL servos (as in Windows), ProPTL shown in seconds, overload times rounded to 0.1 s like Windows, Lose PPM Protection moved to Power and the settings Windows doesn't show moved into a collapsed *Advanced signal settings* section.
