@@ -13,7 +13,7 @@ test('compareVersions handles semver and pre-releases', () => {
   assert.equal(c('2.0.0', '1.99.99'), 1);
 });
 
-const rel = (tag, extra = {}) => ({ tag_name: tag, draft: false, prerelease: false, body: 'notes', assets: [{ name: `Axon-Servo-Programmer-${tag.slice(1)}-arm64.dmg`, size: 10, browser_download_url: `https://x/${tag}.dmg` }], ...extra });
+const rel = (tag, extra = {}) => ({ tag_name: tag, draft: false, prerelease: false, body: 'notes', assets: [{ name: `Universal-Servo-Programmer-${tag.slice(1)}-arm64.dmg`, size: 10, browser_download_url: `https://x/${tag}.dmg` }], ...extra });
 
 test('pickRelease picks the newest newer release with a DMG', () => {
   const list = [rel('v1.1.0', { prerelease: true }), rel('v1.3.0', { draft: true }), rel('v1.2.0', { prerelease: true }), rel('v1.0.0')];
@@ -24,15 +24,15 @@ test('pickRelease picks the newest newer release with a DMG', () => {
 });
 
 test('pickAsset prefers matching architecture', () => {
-  const assets = [{ name: 'A-1.2.0-x64.dmg' }, { name: 'A-1.2.0-arm64.dmg' }, { name: 'source.zip' }];
-  assert.equal(U.pickAsset(assets, 'arm64').name, 'A-1.2.0-arm64.dmg');
-  assert.equal(U.pickAsset(assets, 'x64').name, 'A-1.2.0-x64.dmg');
-  assert.equal(U.pickAsset([{ name: 'A-1.2.0-x64.dmg' }], 'arm64'), null, 'never offers an Intel build to Apple Silicon');
+  const assets = [{ name: 'Universal-Servo-Programmer-1.2.0-x64.dmg' }, { name: 'Universal-Servo-Programmer-1.2.0-arm64.dmg' }, { name: 'source.zip' }];
+  assert.equal(U.pickAsset(assets, 'arm64').name, 'Universal-Servo-Programmer-1.2.0-arm64.dmg');
+  assert.equal(U.pickAsset(assets, 'x64').name, 'Universal-Servo-Programmer-1.2.0-x64.dmg');
+  assert.equal(U.pickAsset([{ name: 'Universal-Servo-Programmer-1.2.0-x64.dmg' }], 'arm64'), null, 'never offers an Intel build to Apple Silicon');
 });
 
 test('currentBundle refuses translocated or read-only locations', async () => {
-  assert.equal(await U.currentBundle('/private/var/folders/x/AppTranslocation/y/Axon Servo Programmer.app/Contents/MacOS/Axon Servo Programmer'), null);
-  assert.equal(await U.currentBundle('/Volumes/Axon/Axon Servo Programmer.app/Contents/MacOS/Axon Servo Programmer'), null);
+  assert.equal(await U.currentBundle('/private/var/folders/x/AppTranslocation/y/Universal Servo Programmer.app/Contents/MacOS/Universal Servo Programmer'), null);
+  assert.equal(await U.currentBundle('/Volumes/USP/Universal Servo Programmer.app/Contents/MacOS/Universal Servo Programmer'), null);
   assert.equal(await U.currentBundle('/usr/bin/node'), null);
 });
 
@@ -58,7 +58,7 @@ test('download works while the launch cleanup is still deleting old update files
   process.env.TMPDIR = fs.mkdtempSync(path.join(os.tmpdir(), 'axon-upd-test-'));
   try {
     // Leftover staged app from a previous update, with plenty of files.
-    const res = path.join(U.workDir(), 'staged', 'Axon Servo Programmer.app', 'Contents', 'Resources');
+    const res = path.join(U.workDir(), 'staged', 'Universal Servo Programmer.app', 'Contents', 'Resources');
     fs.mkdirSync(res, { recursive: true });
     for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(res, `f${i}`), 'x');
     const body = Buffer.from('dmg-bytes');
@@ -72,4 +72,11 @@ test('download works while the launch cleanup is still deleting old update files
   } finally {
     process.env.TMPDIR = saved;
   }
+});
+
+test('releases from before the rename (Axon Servo Programmer DMGs) are never offered', () => {
+  const axon = (tag) => ({ tag_name: tag, draft: false, prerelease: true, body: '', assets: [{ name: `Axon-Servo-Programmer-${tag.slice(1)}-arm64.dmg`, size: 10, browser_download_url: 'https://x/a.dmg' }] });
+  assert.equal(U.pickRelease([axon('v1.4.3'), axon('v0.1.43')], '0.2.0'), null);
+  const ok = U.pickRelease([axon('v1.4.3'), rel('v0.2.1')], '0.2.0');
+  assert.equal(ok.version, '0.2.1');
 });

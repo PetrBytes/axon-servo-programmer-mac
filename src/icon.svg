@@ -1,20 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Universal Servo Programmer: a four-arm (cross) servo horn inside a two-colour travel ring -->
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3a3c42"/>
-      <stop offset="1" stop-color="#141518"/>
+      <stop offset="0" stop-color="#34363d"/>
+      <stop offset="1" stop-color="#121316"/>
     </linearGradient>
     <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffffff" stop-opacity=".22"/>
       <stop offset=".5" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="arc" x1="0" y1="1" x2="1" y2="0">
+    <linearGradient id="warm" x1="0" y1="1" x2="1" y2="0">
       <stop offset="0" stop-color="#ff4d1a"/>
       <stop offset="1" stop-color="#ffb240"/>
     </linearGradient>
+    <linearGradient id="cool" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#36e0c8"/>
+      <stop offset="1" stop-color="#2f7dff"/>
+    </linearGradient>
     <linearGradient id="horn" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#d9dadf"/>
+      <stop offset="1" stop-color="#d6d8de"/>
     </linearGradient>
     <filter id="sh" x="-20%" y="-20%" width="140%" height="140%">
       <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity=".45"/>
@@ -23,23 +28,41 @@
       <feGaussianBlur stdDeviation="14"/>
     </filter>
     <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+    <!-- one horn arm, pointing up from the centre -->
+    <path id="arm" d="M 512 236 C 538 236 554 252 556 276 L 566 470 L 458 470 L 468 276 C 470 252 486 236 512 236 Z"/>
   </defs>
+
   <g filter="url(#sh)"><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/></g>
   <g clip-path="url(#tile)">
     <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#rim)"/>
-    <!-- travel track (270deg) -->
-    <path d="M 318.3 705.7 A 274 274 0 1 1 705.7 705.7" fill="none" stroke="#ffffff" stroke-opacity=".10" stroke-width="58" stroke-linecap="round"/>
-    <!-- active arc glow + arc: from 225deg (bottom-left) to ~40deg past top -->
-    <path d="M 318.3 705.7 A 274 274 0 1 1 688.1 302.1" fill="none" stroke="url(#arc)" stroke-width="58" stroke-linecap="round" filter="url(#glow)" opacity=".7"/>
-    <path d="M 318.3 705.7 A 274 274 0 1 1 688.1 302.1" fill="none" stroke="url(#arc)" stroke-width="58" stroke-linecap="round"/>
-    <!-- horn -->
-    <g transform="rotate(40 512 512)" filter="url(#sh)">
-      <path d="M 512 268 C 540 268 556 286 556 312 L 572 512 A 60 60 0 1 1 452 512 L 468 312 C 468 286 484 268 512 268 Z" fill="url(#horn)"/>
-      <circle cx="512" cy="330" r="13" fill="#9a9ca3"/>
-      <circle cx="512" cy="390" r="13" fill="#9a9ca3"/>
-      <circle cx="512" cy="450" r="13" fill="#9a9ca3"/>
+
+    <!-- travel ring: two arcs, r = 300, with gaps at top-left and bottom-right -->
+    <circle cx="512" cy="512" r="300" fill="none" stroke="#ffffff" stroke-opacity=".08" stroke-width="56"/>
+    <g filter="url(#glow)" opacity=".65">
+      <path d="M 300.9 300.9 A 300 300 0 0 0 485.9 810.9" fill="none" stroke="url(#warm)" stroke-width="56" stroke-linecap="round"/>
+      <path d="M 723.1 723.1 A 300 300 0 0 0 538.1 213.1" fill="none" stroke="url(#cool)" stroke-width="56" stroke-linecap="round"/>
     </g>
-    <circle cx="512" cy="512" r="34" fill="#ff6a1f"/>
-    <circle cx="512" cy="512" r="13" fill="#7a2a08" opacity=".6"/>
+    <path d="M 300.9 300.9 A 300 300 0 0 0 485.9 810.9" fill="none" stroke="url(#warm)" stroke-width="56" stroke-linecap="round"/>
+    <path d="M 723.1 723.1 A 300 300 0 0 0 538.1 213.1" fill="none" stroke="url(#cool)" stroke-width="56" stroke-linecap="round"/>
+
+    <!-- cross horn, turned 45 degrees -->
+    <g transform="rotate(45 512 512)" filter="url(#sh)" fill="url(#horn)">
+      <use href="#arm"/>
+      <use href="#arm" transform="rotate(90 512 512)"/>
+      <use href="#arm" transform="rotate(180 512 512)"/>
+      <use href="#arm" transform="rotate(270 512 512)"/>
+      <circle cx="512" cy="512" r="98"/>
+    </g>
+    <!-- horn holes -->
+    <g transform="rotate(45 512 512)" fill="#9a9ca3">
+      <circle cx="512" cy="292" r="12"/><circle cx="512" cy="352" r="12"/>
+      <circle cx="732" cy="512" r="12"/><circle cx="672" cy="512" r="12"/>
+      <circle cx="512" cy="732" r="12"/><circle cx="512" cy="672" r="12"/>
+      <circle cx="292" cy="512" r="12"/><circle cx="352" cy="512" r="12"/>
+    </g>
+    <!-- hub: half warm, half cool -->
+    <path d="M 512 512 m -40 0 a 40 40 0 0 1 80 0 Z" fill="url(#cool)" transform="rotate(-45 512 512)"/>
+    <path d="M 512 512 m 40 0 a 40 40 0 0 1 -80 0 Z" fill="url(#warm)" transform="rotate(-45 512 512)"/>
+    <circle cx="512" cy="512" r="14" fill="#1b1c20" opacity=".7"/>
   </g>
 </svg>

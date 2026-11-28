@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:">
-  <title>Axon Servo Programmer</title>
+  <title>Universal Servo Programmer</title>
   <script src="theme-boot.js"></script>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -15,8 +15,8 @@
       <div class="brand">
         <img class="logo" src="icon.svg" alt="">
         <div>
-          <div class="brand-title">Axon Programmer</div>
-          <div class="brand-sub">for macOS · unofficial</div>
+          <div class="brand-title">Universal Servo</div>
+          <div class="brand-sub">Programmer · macOS · unofficial</div>
         </div>
       </div>
 
@@ -29,7 +29,7 @@
         <span class="dot"></span>
         <div class="status-text">
           <div class="status-title" id="statusTitle">Looking for programmer…</div>
-          <div class="status-sub" id="statusSub">Plug in the Axon Servo Programmer</div>
+          <div class="status-sub" id="statusSub">Plug in the servo programmer</div>
         </div>
         <button class="icon-btn" id="btnHome" title="Back to start screen" hidden>
           <svg viewBox="0 0 20 20"><path d="M6 6l8 8M14 6l-8 8"/></svg>
@@ -100,12 +100,14 @@
       <div class="empty" id="empty">
         <img class="empty-logo" src="icon.svg" alt="">
         <h1 id="emptyTitle">Connect your servo</h1>
-        <p id="emptyText">Plug the <b>Axon Servo Programmer</b> into your Mac (a USB-C adapter is fine) and connect a servo to it. Its settings load automatically.</p>
+        <p id="emptyText">Plug the <b>servo programmer</b> (the Axon or AGFRC USB box) into your Mac (a USB-C adapter is fine) and connect an Axon or AGFRC-type servo to it. Its settings load automatically.</p>
         <div class="empty-actions">
           <button class="btn primary" id="btnConnect">Connect Programmer</button>
           <button class="btn" id="btnDemo">Try Demo Mode</button>
+          <button class="btn primary" id="btnDemoAxon" hidden>Plug in simulated Axon servo</button>
+          <button class="btn" id="btnDemoAGF" hidden>Plug in simulated AGFRC servo</button>
         </div>
-        <p class="empty-need" id="emptyNeed">You need the Axon Servo Programmer (the USB box the servo plugs into). This app can’t talk to a servo directly.</p>
+        <p class="empty-need" id="emptyNeed">You need the servo programmer (the Axon or AGFRC USB box the servo plugs into). This app can’t talk to a servo directly.</p>
       </div>
 
       <div class="editor" id="editor" hidden>
@@ -149,16 +151,16 @@
       <div class="welcome-head">
         <img src="icon.svg" alt="" class="welcome-logo">
         <div>
-          <h2 id="welcomeTitle">Welcome to Axon Programmer</h2>
+          <h2 id="welcomeTitle">Welcome to Universal Servo Programmer</h2>
           <p class="muted">Set up in seconds. You can change any of this later in Settings (⌘,).</p>
         </div>
       </div>
       <div class="need">
         <div class="need-title">What you’ll need</div>
         <ul>
-          <li><b>Axon Servo Programmer</b> — the USB box your servo plugs into</li>
+          <li><b>Servo programmer</b> — the Axon or AGFRC USB box your servo plugs into</li>
           <li>A data USB cable (or a USB-A → USB-C adapter)</li>
-          <li>An Axon servo, plugged into the programmer</li>
+          <li>An Axon or AGFRC-type servo, plugged into the programmer</li>
         </ul>
       </div>
       <div class="welcome-label">Appearance</div>
@@ -168,7 +170,7 @@
         <label class="prefs-row"><div><div class="row-label">Check for updates automatically</div></div><span class="switch"><input type="checkbox" id="wAutoUpdate" checked><span></span></span></label>
         <label class="prefs-row"><div><div class="row-label">Show the “Try Demo Mode” button</div></div><span class="switch"><input type="checkbox" id="wShowDemo" checked><span></span></span></label>
       </div>
-      <p class="fine">Unofficial software, provided as-is. Not affiliated with Axon.</p>
+      <p class="fine">Unofficial software, provided as-is. Not affiliated with Axon or AGFRC.</p>
       <div class="sheet-actions"><button class="btn primary big" id="welcomeGo">Get Started</button></div>
     </div>
   </div>
@@ -219,7 +221,7 @@
           <div class="update-card" id="updateCard">
             <img src="icon.svg" alt="" class="update-logo">
             <div class="update-main">
-              <div class="update-title" id="updTitle">Axon Servo Programmer</div>
+              <div class="update-title" id="updTitle">Universal Servo Programmer</div>
               <div class="update-sub" id="updSub">—</div>
               <div class="progress" id="updProgress" hidden><span id="updBar"></span></div>
             </div>
@@ -249,10 +251,10 @@
         </section>
         <section class="prefs-pane about" data-pane="about" hidden>
           <img src="icon.svg" alt="" class="about-logo">
-          <div class="about-name">Axon Servo Programmer</div>
+          <div class="about-name">Universal Servo Programmer</div>
           <div class="about-ver" id="aboutVer">Version —</div>
           <div class="btn-row center"><button class="btn" id="aboutCheck">Check for Updates</button></div>
-          <p class="about-note">An unofficial Mac version of the Axon Servo Programming Software. Requires the Axon Servo Programmer hardware. Provided as-is, without warranty. Not affiliated with or endorsed by Axon. Firmware flashing is intentionally not included.</p>
+          <p class="about-note">An unofficial Mac version of the Axon and AGFRC servo programming software. Requires the Axon or AGFRC servo programmer hardware. Provided as-is, without warranty. Not affiliated with or endorsed by Axon or AGFRC. Firmware flashing is intentionally not included.</p>
           <div class="btn-row center">
             <button class="btn primary" id="aboutGithub"><svg viewBox="0 0 16 16" class="fill"><path d="M8 0C3.6 0 0 3.6 0 8c0 3.5 2.3 6.5 5.5 7.6.4.1.5-.2.5-.4v-1.5c-2.2.5-2.7-1-2.7-1-.4-.9-.9-1.2-.9-1.2-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.3 1.9.9 2.3.7.1-.5.3-.9.5-1.1-1.8-.2-3.6-.9-3.6-4 0-.9.3-1.6.8-2.1-.1-.2-.4-1 .1-2.1 0 0 .7-.2 2.2.8.6-.2 1.3-.3 2-.3s1.4.1 2 .3c1.5-1 2.2-.8 2.2-.8.4 1.1.2 1.9.1 2.1.5.6.8 1.3.8 2.1 0 3.1-1.9 3.7-3.6 3.9.3.3.5.8.5 1.5v2.2c0 .2.1.5.6.4C13.7 14.5 16 11.5 16 8c0-4.4-3.6-8-8-8Z"/></svg>View on GitHub</button>
             <button class="btn" id="aboutIssue">Report a Problem</button>
